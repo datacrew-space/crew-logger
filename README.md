@@ -258,9 +258,6 @@ Context you can attach to a call: `user=`, `action=`, `duration_ms=`, `status=`,
 `metadata={...}` for your own payload. `logger.start_request()` starts a trace; entries logged
 afterwards carry its `trace_id`.
 
-Known limitation in 1.7.0: a record's `timestamp` ends in `Z` but holds the machine's **local** time,
-not UTC. Treat it as local time until that is fixed.
-
 ## LLM logging
 
 `LLMCall` writes one safe record per LLM call: model, endpoint, token counts, finish reason, timing and

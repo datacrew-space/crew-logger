@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-Documentation only; no code change in `src/`.
-
+- Fixed: `LogEntry.create` stamped the machine's local time with a `Z` suffix. The `timestamp` is now real
+  UTC (same `YYYY-MM-DDTHH:MM:SS.ffffffZ` shape). Records written by earlier versions on a non-UTC machine
+  still hold local time.
 - Rewrote the README: install from source, quick start, output chooser, decorators, secret hiding and its
   limits, configuration, LLM logging, TypeScript status. It no longer lists AWS, GCP and Azure as
   supported (they are not implemented).
