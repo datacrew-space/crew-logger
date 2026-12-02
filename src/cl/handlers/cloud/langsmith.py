@@ -1,5 +1,4 @@
 import asyncio
-import contextvars
 import datetime as dt
 import os
 import time
@@ -68,11 +67,7 @@ class LangSmithHandler(CloudHandler):
 
     async def _send_to_cloud(self, entries: List[LogEntry]) -> bool:
         """Bridge async write contract with the sync LangSmith client."""
-        # asyncio.to_thread is 3.9+; this package supports 3.8. Same behaviour: run in the
-        # default executor with the current context copied.
-        loop = asyncio.get_running_loop()
-        ctx = contextvars.copy_context()
-        await loop.run_in_executor(None, ctx.run, self._emit_entries, entries)
+        await asyncio.to_thread(self._emit_entries, entries)
         return True
 
     def _emit_entries(self, entries: List[LogEntry]) -> None:
