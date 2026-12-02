@@ -71,8 +71,7 @@ async def main():
     print("Creating Datadog configuration from .env...")
     logger = setup_datadog_logger()
 
-    # Get config for display
-    datadog_config = logger.config
+    # Show the configuration in use
     print(f"  Site: {os.getenv('DATADOG_SITE', 'datadoghq.com')}")
     print(f"  Service: {os.getenv('DATADOG_SERVICE', 'crew_logger')}")
     print(f"  Environment: {os.getenv('DATADOG_ENV', 'production')}")
@@ -101,7 +100,7 @@ async def main():
     # Example 4: Simple info log with extra context
     await logger.info(
         message="User login successful",
-        extra={"user_id": "user123", "login_method": "oauth2"}
+        extra={"user_id": "user123", "login_method": "oauth2"},
     )
     print("[INFO] Log sent: User login successful (with extra context)")
 
@@ -127,7 +126,9 @@ async def main():
 
     print("=" * 70)
     print("Example completed!")
-    print(f"Check your Datadog dashboard at {os.getenv('DATADOG_SITE', 'datadoghq.com')} to see the logs.")
+    print(
+        f"Check your Datadog dashboard at {os.getenv('DATADOG_SITE', 'datadoghq.com')} to see the logs."
+    )
     print("=" * 70)
 
 

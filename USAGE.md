@@ -340,6 +340,7 @@ Install the `llm` extra (`httpx`), then pass the transport to the client; no cal
 sites change. Only OpenAI-compatible POST paths (`/chat/completions`,
 `/completions`, `/embeddings`, `/responses`, `/messages`) are logged.
 
+<!-- skip-import-check -->
 ```python
 import httpx
 from cl.llm_httpx import LLMLoggingTransport  # AsyncLLMLoggingTransport for async

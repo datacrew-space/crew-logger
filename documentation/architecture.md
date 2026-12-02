@@ -261,11 +261,11 @@ async def fetch_user_data(user_id: str):
 ### Structured Logging with Context
 
 ```python
-from cl import get_logger, Entity, HTTPDetails
+from cl import get_logger, LogEntity, HTTPDetails
 
 logger = get_logger("myapp")
 
-entity = Entity(type="dataset", id="abc123", name="Sales Data")
+entity = LogEntity(type="dataset", id="abc123", name="Sales Data")
 http_details = HTTPDetails(method="GET", url="/api/data", status_code=200)
 
 await logger.info(

@@ -32,6 +32,8 @@ import secrets
 import sys
 from typing import List
 
+from demo_activity_server import DemoActivityServer
+
 from cl import (
     CrewLogger,
     HttpLogConfig,
@@ -40,7 +42,6 @@ from cl import (
     LogLevel,
     MultiHandlerLogConfig,
 )
-from demo_activity_server import DemoActivityServer
 
 # A made-up value. Never put a real key in an example.
 FAKE_API_KEY = "demo-key-not-real-123"  # pragma: allowlist secret
@@ -110,4 +111,6 @@ if __name__ == "__main__":
         with DemoActivityServer(os.environ["ACTIVITY_LOG_TOKEN"], script=[503]) as srv:
             asyncio.run(main(srv.url))
             for request in srv.requests:
-                print(f"server saw {len(request['entries'])} entries -> {request['status']}")
+                print(
+                    f"server saw {len(request['entries'])} entries -> {request['status']}"
+                )
