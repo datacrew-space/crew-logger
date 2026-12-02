@@ -16,6 +16,7 @@ import contextlib
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from ..redaction import redact_body
 from .models import HTTPDetails, LogEntity, MultiTenant
 
 
@@ -199,11 +200,9 @@ class DefaultResultProcessor(ResultProcessor):
                 response = result.response
                 if isinstance(response, (str, bytes)):
                     http_details.response_size = len(response)
-                    http_details.response_body = (
-                        str(response)[:500]
-                        if len(str(response)) > 500
-                        else str(response)
-                    )
+                    # Redact before cutting to 500 characters: a cut-off JSON text
+                    # can no longer be parsed.
+                    http_details.response_body = str(redact_body(str(response)))[:500]
                 elif hasattr(response, "__len__"):
                     # A __len__ that rejects the call leaves response_size unset.
                     with contextlib.suppress(TypeError):
