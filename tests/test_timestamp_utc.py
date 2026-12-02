@@ -1,4 +1,5 @@
 """LogEntry timestamps are UTC, whatever the machine's local timezone."""
+
 import datetime as dt
 import re
 import types
@@ -30,12 +31,14 @@ def non_utc_clock(monkeypatch):
     monkeypatch.setattr(models, "dt", fake)
 
 
-def test_timestamp_is_utc_not_local(non_utc_clock):
+@pytest.mark.usefixtures("non_utc_clock")
+def test_timestamp_is_utc_not_local():
     entry = LogEntry.create(LogLevel.INFO, "hello")
     assert entry.timestamp == "2026-03-04T10:30:15.123456Z"
 
 
-def test_timestamp_shape(non_utc_clock):
+@pytest.mark.usefixtures("non_utc_clock")
+def test_timestamp_shape():
     entry = LogEntry.create(LogLevel.INFO, "hello")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z", entry.timestamp)
     assert "+00:00" not in entry.timestamp

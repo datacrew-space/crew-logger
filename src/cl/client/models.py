@@ -536,7 +536,9 @@ class LogEntry:
         cls, level: LogLevel, message: str, app_name: str = "default", **kwargs: Any
     ) -> "LogEntry":
         """Factory method to create a LogEntry with current timestamp"""
-        timestamp = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+        timestamp = (
+            dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+        )
         user = kwargs.get("user")
         action = kwargs.get("action")
         level_name = kwargs.get("level_name")
