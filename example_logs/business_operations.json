@@ -73,7 +73,7 @@
       "function": "send_notification",
       "module": "__main__",
       "caller": {
-        "file": "c:\\GitHub\\cl\\examples\\example_global_logger_injection.py",
+        "file": "examples/example_global_logger_injection.py",
         "line": 164,
         "function": "main"
       }
@@ -198,7 +198,7 @@
       "function": "send_notification",
       "module": "__main__",
       "caller": {
-        "file": "c:\\GitHub\\cl\\examples\\example_global_logger_injection.py",
+        "file": "examples/example_global_logger_injection.py",
         "line": 164,
         "function": "main"
       }
@@ -323,7 +323,7 @@
       "function": "send_notification",
       "module": "__main__",
       "caller": {
-        "file": "c:\\GitHub\\cl\\examples\\example_global_logger_injection.py",
+        "file": "examples/example_global_logger_injection.py",
         "line": 164,
         "function": "main"
       }
