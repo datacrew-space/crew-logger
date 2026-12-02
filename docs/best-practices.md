@@ -1,6 +1,6 @@
 # CrewLogger Best Practices
 
-Recommended patterns and practices for using cl effectively.
+Recommended patterns and practices for using crew-logger effectively.
 
 ## Table of Contents
 
@@ -138,7 +138,7 @@ await logger.info("DB query", action="db_query", duration=50)
 ### Use HTTP Details for API Calls
 
 ```python
-from cl import HTTPDetails
+from crew_logger import HTTPDetails
 
 # ✅ Good: Structured HTTP logging
 http_details = HTTPDetails(
@@ -302,7 +302,7 @@ async def authenticate(username: str, password: str):
 
 Values stored under names such as `api_key`, `token`, `password`, `authorization` or `cookie` are hidden
 automatically in `extra`, `metadata`, `http_details` and decorator parameters. Add project-specific names
-with `cl.register_sensitive_names("ssn")`. Free-text messages are not scanned.
+with `crew_logger.register_sensitive_names("ssn")`. Free-text messages are not scanned.
 
 ### Don't Log Secrets
 

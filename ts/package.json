@@ -1,7 +1,7 @@
 {
   "name": "crew-logger-ts",
   "version": "0.1.1",
-  "description": "TypeScript sibling of crew-logger (cl) — Datadog-shaped structured logging with generic metadata and browser<->backend trace correlation.",
+  "description": "TypeScript sibling of crew-logger — Datadog-shaped structured logging with generic metadata and browser<->backend trace correlation.",
   "type": "module",
   "license": "MIT",
   "keywords": [

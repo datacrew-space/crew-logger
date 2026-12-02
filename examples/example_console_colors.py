@@ -11,7 +11,7 @@ This example demonstrates the console color functionality:
 
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel, log_call
 
 
 async def main():

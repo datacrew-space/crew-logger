@@ -1,17 +1,17 @@
 """Safe-by-default configuration for the ``log_call`` decorator.
 
-The default extractors (:class:`~cl.client.extractors.KwargsHTTPDetailsExtractor`
-and :class:`~cl.client.extractors.DefaultResultProcessor`) lift a wrapped
+The default extractors (:class:`~crew_logger.client.extractors.KwargsHTTPDetailsExtractor`
+and :class:`~crew_logger.client.extractors.DefaultResultProcessor`) lift a wrapped
 function's ``body``, ``headers``, ``params`` and ``url`` kwargs, and up to 500
 characters of a string response, into the log record. That is wrong for routes
 that carry prompts, tokens or signed URLs. :func:`safe_log_config` returns a
-:class:`~cl.decorators.LogDecoratorConfig` that cannot do any of that:
+:class:`~crew_logger.decorators.LogDecoratorConfig` that cannot do any of that:
 
 * HTTP details are built fresh from method, a query-stripped URL and the status
   code. Nothing is copied from the call and then blanked.
 * The result processor reads a status code and nothing else from the result.
 * The sensitive-name list used by ``include_params`` is extended well past
-  ``cl``'s six defaults.
+  ``crew_logger``'s six defaults.
 * Exception text is not logged (only the exception class name), because
   upstream errors routinely echo request or response content.
 

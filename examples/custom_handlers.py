@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Custom Handlers Example for cl
+Custom Handlers Example for crew-logger
 
-This script demonstrates how to work with cl handlers:
+This script demonstrates how to work with crew-logger handlers:
 - Using different handler configurations
 - Multi-handler setup with custom settings
 - Understanding handler types (console, file, cloud)
@@ -16,14 +16,14 @@ import asyncio
 import os
 import tempfile
 
-from cl import (
+from crew_logger import (
     ConsoleLogConfig,
     CrewLogger,
     LogLevel,
     MultiHandlerLogConfig,
     create_file_config,
 )
-from cl.configs import HandlerConfig
+from crew_logger.configs import HandlerConfig
 
 
 async def demo_console_handler() -> None:
@@ -86,7 +86,7 @@ async def demo_file_handler() -> None:
     log_dir = tempfile.mkdtemp()
 
     # File handler via factory function
-    from cl import create_file_config
+    from crew_logger import create_file_config
 
     log_file = os.path.join(log_dir, "app.log")
     print(f">>> Writing to: {log_file}")
@@ -127,7 +127,7 @@ async def demo_multi_handler() -> None:
 
     # Method 1: Using factory function
     print(">>> Method 1: Using create_console_file_config()")
-    from cl import create_console_file_config
+    from crew_logger import create_console_file_config
 
     config1 = create_console_file_config(
         file_path=log_file,
@@ -266,7 +266,7 @@ async def main() -> None:
     print("====================================")
     print()
     print("This example demonstrates different handler configurations")
-    print("and options available in cl.")
+    print("and options available in crew-logger.")
     print()
 
     await demo_console_handler()

@@ -13,12 +13,12 @@ from typing import Any, Dict, List
 
 import pytest
 
-from cl import CrewLogger, redaction
-from cl.client.enums import LogLevel
-from cl.client.models import HTTPDetails, LogEntity, LogEntry
-from cl.configs.console import ConsoleLogConfig
-from cl.decorators import LogDecoratorConfig, _sanitize_params, log_call
-from cl.llm import LLMCall
+from crew_logger import CrewLogger, redaction
+from crew_logger.client.enums import LogLevel
+from crew_logger.client.models import HTTPDetails, LogEntity, LogEntry
+from crew_logger.configs.console import ConsoleLogConfig
+from crew_logger.decorators import LogDecoratorConfig, _sanitize_params, log_call
+from crew_logger.llm import LLMCall
 
 CANARY = "canary-value-9f3a"
 R = redaction.REDACTED
@@ -278,7 +278,7 @@ def test_file_handler_text_output_has_no_context_values(tmp_path) -> None:
 
 
 def test_http_ingest_handler_payload_is_redacted(monkeypatch) -> None:
-    from cl.handlers import http as http_mod
+    from crew_logger.handlers import http as http_mod
 
     sent: List[bytes] = []
 
@@ -312,8 +312,8 @@ def test_http_ingest_handler_payload_is_redacted(monkeypatch) -> None:
 def test_datadog_payload_is_redacted(monkeypatch) -> None:
     import requests
 
-    from cl.configs.cloud import DatadogLogConfig
-    from cl.handlers.cloud.datadog import DatadogHandler
+    from crew_logger.configs.cloud import DatadogLogConfig
+    from crew_logger.handlers.cloud.datadog import DatadogHandler
 
     posted: List[Any] = []
 
@@ -338,8 +338,8 @@ def test_datadog_payload_is_redacted(monkeypatch) -> None:
 
 
 def test_datadog_safe_serialize_hides_object_attributes() -> None:
-    from cl.configs.cloud import DatadogLogConfig
-    from cl.handlers.cloud.datadog import DatadogHandler
+    from crew_logger.configs.cloud import DatadogLogConfig
+    from crew_logger.handlers.cloud.datadog import DatadogHandler
 
     class Client:
         def __init__(self) -> None:
@@ -353,8 +353,8 @@ def test_datadog_safe_serialize_hides_object_attributes() -> None:
 
 
 def test_langsmith_payload_is_redacted(monkeypatch) -> None:
-    from cl.configs.cloud import LangSmithLogConfig
-    from cl.handlers.cloud.langsmith import LangSmithHandler
+    from crew_logger.configs.cloud import LangSmithLogConfig
+    from crew_logger.handlers.cloud.langsmith import LangSmithHandler
 
     events: List[Dict[str, Any]] = []
 
@@ -453,7 +453,7 @@ def test_log_call_end_to_end_with_custom_sensitive_params(tmp_path) -> None:
 
 
 def test_default_result_processor_redacts_json_before_truncating() -> None:
-    from cl.client.extractors import DefaultResultProcessor
+    from crew_logger.client.extractors import DefaultResultProcessor
 
     class Result:
         status = 200
@@ -491,8 +491,8 @@ def test_llm_call_record_keeps_usage_counts() -> None:
 
 
 def test_datadog_to_dict_objects_are_redacted() -> None:
-    from cl.configs.cloud import DatadogLogConfig
-    from cl.handlers.cloud.datadog import DatadogHandler
+    from crew_logger.configs.cloud import DatadogLogConfig
+    from crew_logger.handlers.cloud.datadog import DatadogHandler
 
     class Wrapper:
         def to_dict(self) -> Dict[str, Any]:
@@ -507,8 +507,8 @@ def test_datadog_to_dict_objects_are_redacted() -> None:
 def test_datadog_keeps_the_event_when_http_details_fail_closed(monkeypatch) -> None:
     import requests
 
-    from cl.configs.cloud import DatadogLogConfig
-    from cl.handlers.cloud.datadog import DatadogHandler
+    from crew_logger.configs.cloud import DatadogLogConfig
+    from crew_logger.handlers.cloud.datadog import DatadogHandler
 
     posted: List[Any] = []
 

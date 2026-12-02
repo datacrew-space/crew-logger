@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from cl import LogEntity
+from crew_logger import LogEntity
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 # The API example imports the demo server that sits next to it.

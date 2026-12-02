@@ -1,6 +1,6 @@
 # Console Color Support
 
-The cl library now supports console colors for better visibility and readability of log output.
+The crew-logger library now supports console colors for better visibility and readability of log output.
 
 ## Features
 
@@ -32,7 +32,7 @@ Styles: `bold`, `dim`, `italic`, `underline`
 
 ```python
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 
 async def main():
     config = ConsoleLogConfig(level=LogLevel.DEBUG, format="text")
@@ -59,7 +59,7 @@ asyncio.run(main())
 ### Using log_call Decorator
 
 ```python
-from cl import log_call
+from crew_logger import log_call
 
 @log_call(color="bright_green")
 def process_data(data_id: str):

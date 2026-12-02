@@ -3,7 +3,7 @@
 .. deprecated::
     ``extract_entity_from_args`` predates the ``EntityExtractor`` port. New code
     should pass ``LogDecoratorConfig(entity_extractor=...)`` using an
-    :class:`cl.client.extractors.EntityExtractor` instead of relying on this
+    :class:`crew_logger.client.extractors.EntityExtractor` instead of relying on this
     helper. Framework-specific object inspection (previously hard-coded for one
     framework's entities) now lives in the caller's own extractor.
 """
@@ -30,7 +30,7 @@ def extract_entity_from_args(args: Any, kwargs: Any) -> Optional[LogEntity]:
 
     .. deprecated::
         Prefer ``LogDecoratorConfig(entity_extractor=...)`` using an
-        :class:`cl.client.extractors.EntityExtractor`. This helper performs only
+        :class:`crew_logger.client.extractors.EntityExtractor`. This helper performs only
         generic extraction and no longer inspects framework-specific objects.
 
     Resolution order:
@@ -52,7 +52,7 @@ def extract_entity_from_args(args: Any, kwargs: Any) -> Optional[LogEntity]:
     """
     warnings.warn(
         "extract_entity_from_args is deprecated; pass LogDecoratorConfig("
-        "entity_extractor=...) using cl.client.extractors.EntityExtractor instead.",
+        "entity_extractor=...) using crew_logger.client.extractors.EntityExtractor instead.",
         DeprecationWarning,
         stacklevel=2,
     )

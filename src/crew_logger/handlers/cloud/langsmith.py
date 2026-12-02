@@ -28,7 +28,7 @@ class LangSmithHandler(CloudHandler):
     def __init__(self, config: Any) -> None:
         super().__init__(config)
         self.tags: List[str] = list(getattr(config, "tags", []) or [])
-        self.project_name: str = getattr(config, "project_name", "cl")
+        self.project_name: str = getattr(config, "project_name", "crew-logger")
         self.run_type: str = getattr(config, "run_type", "tool")
         self.max_retries: int = int(getattr(config, "max_retries", 3))
         self.retry_backoff_seconds: float = float(
@@ -45,7 +45,7 @@ class LangSmithHandler(CloudHandler):
         except ModuleNotFoundError as exc:  # pragma: no cover - dependency hint
             raise LogHandlerError(
                 "LangSmith integration requires the optional 'langsmith' extra. "
-                'Install with `pip install "cl[langsmith] @ git+https://github.com/datacrew-space/crew-logger"`.'
+                'Install with `pip install "crew-logger[langsmith] @ git+https://github.com/datacrew-space/crew-logger"`.'
             ) from exc
 
         client_kwargs: Dict[str, Any] = {}

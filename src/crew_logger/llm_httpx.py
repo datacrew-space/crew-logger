@@ -1,4 +1,4 @@
-"""httpx transports that log OpenAI-compatible calls with :class:`cl.llm.LLMCall`.
+"""httpx transports that log OpenAI-compatible calls with :class:`crew_logger.llm.LLMCall`.
 
 Pass one to an httpx client (or to the ``openai`` SDK through ``http_client``) and
 every chat, completions, embeddings, responses and messages call produces one safe
@@ -8,10 +8,10 @@ record, with no call-site changes::
     openai_client = OpenAI(http_client=client)
 
 Only whitelisted scalars are read from the request and response (see
-:mod:`cl.llm`); bodies, headers and URL query strings are never recorded, and the
+:mod:`crew_logger.llm`); bodies, headers and URL query strings are never recorded, and the
 bytes handed back to the caller are unchanged.
 
-This module needs ``httpx`` (the ``llm`` extra) and is not imported by ``cl``
+This module needs ``httpx`` (the ``llm`` extra) and is not imported by ``crew_logger``
 itself. Passing ``transport=`` to an httpx client bypasses its environment proxy
 settings, so pass an inner transport configured for your proxy if you need one.
 """

@@ -1,6 +1,6 @@
 # crew-logger-ts
 
-TypeScript sibling of [`cl` (crew-logger)](../README.md) — Datadog-shaped
+TypeScript sibling of [`crew_logger` (crew-logger)](../README.md) — Datadog-shaped
 structured logging, generic per-consumer metadata, and browser<->backend
 trace correlation. The schema is Datadog-shaped: structured logs correlated by
 plain IDs, not a typed observation graph.
@@ -87,7 +87,7 @@ interface LogEntry<TMetadata = Record<string, unknown>> {
 }
 ```
 
-Mirrors Python `cl.LogEntry` minus its HTTP- and tenancy-specific fields (`entity`,
+Mirrors Python `crew_logger.LogEntry` minus its HTTP- and tenancy-specific fields (`entity`,
 `http_details`, `multi_tenant`, `method`); keeps TS's `module` field (no
 Python equivalent).
 

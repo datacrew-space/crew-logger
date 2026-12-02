@@ -8,7 +8,7 @@ and how changing the global logger affects all decorated functions.
 
 import asyncio
 
-from cl import (
+from crew_logger import (
     ConsoleLogConfig,
     CrewLogger,
     LogLevel,

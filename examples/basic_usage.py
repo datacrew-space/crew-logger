@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Basic Usage Example for cl
+Basic Usage Example for crew-logger
 
-This script demonstrates the fundamental usage patterns of cl:
+This script demonstrates the fundamental usage patterns of crew-logger:
 - Creating a logger with console output
 - Logging at different levels
 - Adding context to log messages
@@ -14,11 +14,11 @@ Run this example:
 
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LogEntity, LogLevel
+from crew_logger import ConsoleLogConfig, CrewLogger, LogEntity, LogLevel
 
 
 async def main() -> None:
-    """Demonstrate basic cl usage."""
+    """Demonstrate basic crew-logger usage."""
 
     # =================================================================
     # Step 1: Create a logger with console configuration

@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import List, Tuple
 
-import cl
+import crew_logger
 
 
 def get_public_members(module) -> List[Tuple[str, object]]:
@@ -54,7 +54,7 @@ def has_returns_section(obj) -> bool:
 
 def test_all_public_classes_have_docstrings():
     """Ensure all public classes have docstrings."""
-    public_members = get_public_members(cl)
+    public_members = get_public_members(crew_logger)
     classes = [(name, obj) for name, obj in public_members if inspect.isclass(obj)]
 
     missing_docstrings = []
@@ -69,7 +69,7 @@ def test_all_public_classes_have_docstrings():
 
 def test_all_public_functions_have_docstrings():
     """Ensure all public functions have docstrings."""
-    public_members = get_public_members(cl)
+    public_members = get_public_members(crew_logger)
     functions = [
         (name, obj)
         for name, obj in public_members
@@ -88,7 +88,7 @@ def test_all_public_functions_have_docstrings():
 
 def test_crewlogger_methods_have_docstrings():
     """Ensure CrewLogger's public methods have docstrings."""
-    logger_class = cl.CrewLogger
+    logger_class = crew_logger.CrewLogger
 
     # Get public methods (not starting with _)
     public_methods = [
@@ -111,7 +111,7 @@ def test_crewlogger_methods_have_docstrings():
 
 def test_crewlogger_methods_have_examples():
     """Ensure key CrewLogger methods have examples in docstrings."""
-    logger_class = cl.CrewLogger
+    logger_class = crew_logger.CrewLogger
 
     # Key methods that should have examples
     key_methods = ["debug", "info", "warning", "error", "critical", "log", "close"]
@@ -129,12 +129,12 @@ def test_crewlogger_methods_have_examples():
 
 def test_log_level_enum_has_docstring():
     """Ensure LogLevel enum has a docstring."""
-    assert has_docstring(cl.LogLevel), "LogLevel enum is missing a docstring"
+    assert has_docstring(crew_logger.LogLevel), "LogLevel enum is missing a docstring"
 
 
 def test_log_level_methods_have_docstrings():
     """Ensure LogLevel methods have docstrings."""
-    log_level = cl.LogLevel
+    log_level = crew_logger.LogLevel
 
     # Check specific methods
     methods_to_check = ["from_string", "should_log"]
@@ -152,42 +152,44 @@ def test_log_level_methods_have_docstrings():
 
 def test_log_entity_has_docstring():
     """Ensure LogEntity has a docstring."""
-    assert has_docstring(cl.LogEntity), "LogEntity is missing a docstring"
+    assert has_docstring(crew_logger.LogEntity), "LogEntity is missing a docstring"
 
 
 def test_http_details_has_docstring():
     """Ensure HTTPDetails has a docstring."""
-    assert has_docstring(cl.HTTPDetails), "HTTPDetails is missing a docstring"
+    assert has_docstring(crew_logger.HTTPDetails), "HTTPDetails is missing a docstring"
 
 
 def test_console_log_config_has_docstring():
     """Ensure ConsoleLogConfig has a docstring."""
-    assert has_docstring(cl.ConsoleLogConfig), "ConsoleLogConfig is missing a docstring"
+    assert has_docstring(crew_logger.ConsoleLogConfig), (
+        "ConsoleLogConfig is missing a docstring"
+    )
 
 
 def test_log_call_decorator_has_docstring():
     """Ensure log_call decorator has a docstring with examples."""
-    assert has_docstring(cl.log_call), "log_call is missing a docstring"
-    assert has_example_in_docstring(cl.log_call), (
+    assert has_docstring(crew_logger.log_call), "log_call is missing a docstring"
+    assert has_example_in_docstring(crew_logger.log_call), (
         "log_call is missing examples in docstring"
     )
 
 
 def test_get_logger_has_docstring():
     """Ensure get_logger has a docstring."""
-    assert has_docstring(cl.get_logger), "get_logger is missing a docstring"
+    assert has_docstring(crew_logger.get_logger), "get_logger is missing a docstring"
 
 
 def test_set_global_logger_has_docstring():
     """Ensure set_global_logger has a docstring."""
-    assert has_docstring(cl.set_global_logger), (
+    assert has_docstring(crew_logger.set_global_logger), (
         "set_global_logger is missing a docstring"
     )
 
 
 def test_module_has_docstring():
-    """Ensure cl module has a docstring."""
-    assert has_docstring(cl), "cl module is missing a docstring"
+    """Ensure crew_logger module has a docstring."""
+    assert has_docstring(crew_logger), "crew_logger module is missing a docstring"
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

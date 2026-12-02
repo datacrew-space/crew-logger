@@ -18,7 +18,7 @@ bumps the minor version too (`bump-minor-pre-major`). `docs`, `chore`, `ci`, `te
 
 ## What is released
 
-Only the Python package `cl`, at the repository root. The TypeScript package in `ts/`
+Only the Python package `crew-logger`, at the repository root. The TypeScript package in `ts/`
 (`crew-logger-ts`, 0.1.1) is not in the manifest, for these reasons:
 
 - It is unpublished and has no publish job, so a tag for it would announce nothing a user can install.
@@ -34,15 +34,17 @@ Only the Python package `cl`, at the repository root. The TypeScript package in 
 |---|---|
 | `.release-please-manifest.json` | the last released version (seeded at 1.7.0) |
 | `pyproject.toml` | the package version, bumped by the release PR |
-| `uv.lock` | the package's own `cl` entry, bumped by the release PR so `uv lock --check` still passes |
-| `src/cl/__init__.py` | `__version__`, bumped by the release PR |
+| `uv.lock` | the package's own `crew-logger` entry, bumped by the release PR so `uv lock --check` still passes |
+| `src/crew_logger/__init__.py` | `__version__`, bumped by the release PR |
 
 `tests/test_release_config.py` fails when these disagree. No marker or `extra-files` entry is needed for
 `__version__`: release-please 17.11.2's python strategy reads the project name from `pyproject.toml`
-(`cl`) and rewrites `__version__ = "x.y.z"` in `src/cl/__init__.py` (it tries `<name>/__init__.py` and
-`src/<name>/__init__.py`, with `-` turned into `_`). Read from the strategy source, not yet run against this
-repository. If the project is ever renamed so the import name differs from the distribution name, add
-`# x-release-please-version` on that line and the path to `extra-files`.
+(`crew-logger`) and rewrites `__version__ = "x.y.z"` in `src/crew_logger/__init__.py` (it tries
+`<name>/__init__.py` and `src/<name>/__init__.py` for the name as written and with `-` turned into `_`,
+so `crew-logger` finds `src/crew_logger/`). Confirmed from the strategy source (`strategies/python.js`),
+not yet run against this repository. If the import name ever differs from the distribution name by more
+than hyphens versus underscores, add `# x-release-please-version` on that line and the path to
+`extra-files`.
 
 ## The first release
 

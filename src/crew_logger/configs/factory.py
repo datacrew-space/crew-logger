@@ -168,7 +168,7 @@ def create_console_datadog_config(
 def create_langsmith_config(
     api_key: Optional[str] = None,
     api_url: Optional[str] = None,
-    project_name: str = "cl",
+    project_name: str = "crew-logger",
     run_type: str = "tool",
     tags: Optional[List[str]] = None,
     level: LogLevel = LogLevel.INFO,
@@ -181,7 +181,7 @@ def create_langsmith_config(
         api_url: Override the LangSmith API endpoint.
         project_name: Destination project shown in LangSmith UI.
         run_type: Logical run type (e.g., ``"tool"`` or ``"chain"``).
-        tags: Static tags to apply to every run; defaults to ``["cl"]``.
+        tags: Static tags to apply to every run; defaults to ``["crew-logger"]``.
         level: Minimum log level for buffered entries.
         **kwargs: Additional `LogConfig` overrides (batch size, flush interval, etc.).
 
@@ -193,7 +193,7 @@ def create_langsmith_config(
         api_url=api_url,
         project_name=project_name,
         run_type=run_type,
-        tags=tags or ["cl"],
+        tags=tags or ["crew-logger"],
         level=level,
         **kwargs,
     )
@@ -202,7 +202,7 @@ def create_langsmith_config(
 def create_console_langsmith_config(
     api_key: Optional[str] = None,
     api_url: Optional[str] = None,
-    project_name: str = "cl",
+    project_name: str = "crew-logger",
     run_type: str = "tool",
     tags: Optional[List[str]] = None,
     level: LogLevel = LogLevel.INFO,
@@ -230,7 +230,7 @@ def create_console_file_langsmith_config(
     file_path: str,
     api_key: Optional[str] = None,
     api_url: Optional[str] = None,
-    project_name: str = "cl",
+    project_name: str = "crew-logger",
     run_type: str = "tool",
     tags: Optional[List[str]] = None,
     level: LogLevel = LogLevel.INFO,

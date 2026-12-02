@@ -6,8 +6,8 @@ import types
 
 import pytest
 
-from cl.client import models
-from cl.client.models import LogEntry, LogLevel
+from crew_logger.client import models
+from crew_logger.client.models import LogEntry, LogLevel
 
 UTC_INSTANT = dt.datetime(2026, 3, 4, 10, 30, 15, 123456, tzinfo=dt.timezone.utc)
 LOCAL_OFFSET = dt.timedelta(hours=5)  # a machine in UTC+05:00

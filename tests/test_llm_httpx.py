@@ -10,8 +10,8 @@ import json
 import httpx
 import pytest
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel
-from cl.llm_httpx import AsyncLLMLoggingTransport, LLMLoggingTransport
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+from crew_logger.llm_httpx import AsyncLLMLoggingTransport, LLMLoggingTransport
 
 SECRET_PROMPT = "PROMPT-SECRET-do-not-log"
 SECRET_KEY = "sk-KEY-SECRET-123"

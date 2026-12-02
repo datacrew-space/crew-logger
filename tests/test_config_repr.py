@@ -2,12 +2,12 @@
 
 import pytest
 
-from cl.configs.cloud import (
+from crew_logger.configs.cloud import (
     AzureLogAnalyticsConfig,
     DatadogLogConfig,
     LangSmithLogConfig,
 )
-from cl.handlers.http import HttpLogConfig
+from crew_logger.handlers.http import HttpLogConfig
 
 CANARY = "canary-credential-value-0123456789"
 

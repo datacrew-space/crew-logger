@@ -1,11 +1,11 @@
 # AGENTS.md
 
-crew-logger is an async-first structured logging library for Python (distribution and import name `cl`,
+crew-logger is an async-first structured logging library for Python (distribution `crew-logger`, import `crew_logger`,
 version in `pyproject.toml`) with a sibling TypeScript package in `ts/`. It hides secrets by name in
 everything it writes. The repository is private today and will become public: write nothing here, in
 docs, in tests or in commit messages that you would not publish.
 
-## Module map (`src/cl/`)
+## Module map (`src/crew_logger/`)
 
 - `logger.py`: `CrewLogger`, the entry point. `_setup_handlers` builds handlers from the config; a handler
   that fails to build is skipped with a warning on stderr, never raised.
@@ -25,12 +25,12 @@ docs, in tests or in commit messages that you would not publish.
    you hold a resource. See `examples/csv_handler.py` and `handlers/http.py`.
 2. Take the rows from `entry.to_dict()`, which is already redacted. Never read `entry` fields directly into output.
 3. If it needs configuration, add a `LogConfig` subclass in `configs/` and wire it in `CrewLogger._setup_handlers`.
-4. Export it in `handlers/__init__.py` and `cl/__init__.py`, add a test, and document it in `docs/configuration.md`.
+4. Export it in `handlers/__init__.py` and `crew_logger/__init__.py`, add a test, and document it in `docs/configuration.md`.
 
 ## Redaction invariants
 
 - A value is hidden by the NAME it is stored under, never by its content. The replacement is `[REDACTED]`.
-- Every path that writes data out goes through `cl.redaction`: `LogEntry.to_dict`, every handler, the `repr`s
+- Every path that writes data out goes through `crew_logger.redaction`: `LogEntry.to_dict`, every handler, the `repr`s
   and the decorator parameters. A new output path must call it, and needs a test that a fake `api_key` does not
   appear in what is written.
 - The defaults cannot be turned off; callers only add names (`register_sensitive_names`).

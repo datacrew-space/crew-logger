@@ -1,12 +1,12 @@
 # CrewLogger Examples
 
-This directory contains runnable example scripts demonstrating various features of the cl library.
+This directory contains runnable example scripts demonstrating various features of the crew-logger library.
 
 ## Quick Start
 
-Install cl first (it is not on PyPI; see the [main README](../README.md#install)):
+Install crew-logger first (it is not on PyPI; see the [main README](../README.md#install)):
 ```bash
-pip install "cl @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger @ git+https://github.com/datacrew-space/crew-logger"
 ```
 
 Then run any example:
@@ -37,7 +37,7 @@ the body.
 ### `basic_usage.py`
 **Difficulty:** Beginner
 
-Demonstrates fundamental cl usage:
+Demonstrates fundamental crew-logger usage:
 - Creating a logger with console output
 - Logging at different levels (DEBUG, INFO, WARNING, ERROR, CRITICAL)
 - Adding context to log messages
@@ -121,12 +121,12 @@ Use the Python scripts in this folder for all runnable examples.
 ### Quick Console Logging
 ```python
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 
 async def main():
     config = ConsoleLogConfig(level=LogLevel.INFO)
     logger = CrewLogger(config, "my_app")
-    await logger.info("Hello, cl!")
+    await logger.info("Hello, crew-logger!")
     await logger.close()
 
 asyncio.run(main())
@@ -134,7 +134,7 @@ asyncio.run(main())
 
 ### Using the Global Logger
 ```python
-from cl import get_logger
+from crew_logger import get_logger
 
 logger = get_logger("my_app")
 # Now use logger anywhere in your code
@@ -142,7 +142,7 @@ logger = get_logger("my_app")
 
 ### Decorator-based Logging
 ```python
-from cl import log_call
+from crew_logger import log_call
 
 @log_call(action_name="process", include_params=True)
 async def process_data(data_id: str):
