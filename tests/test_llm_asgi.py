@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel
-from cl.llm_asgi import LLMLoggingMiddleware, get_llm_call
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+from crew_logger.llm_asgi import LLMLoggingMiddleware, get_llm_call
 
 SECRET_PROMPT = "PROMPT-SECRET-do-not-log"
 SECRET_KEY = "sk-KEY-SECRET-123"

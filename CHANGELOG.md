@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Breaking: the package is renamed. The distribution is `crew-logger` and the import is `crew_logger`
+  (was `cl` for both). There is no `cl` shim; `cl` 1.x wheels are untouched. Also renamed:
+  `CL_DEFAULT_LOG_PATH` is now `CREW_LOGGER_DEFAULT_LOG_PATH` (no fallback to the old name), the default log
+  file is `/logs/crew_logger.log` (was `/logs/cl.log`), and the LangSmith default project and tag are
+  `crew-logger` (were `cl`). See "Migrating from 1.x" in the README.
+
 - Fixed: `LogEntry.create` stamped the machine's local time with a `Z` suffix. The `timestamp` is now real
   UTC (same `YYYY-MM-DDTHH:MM:SS.ffffffZ` shape). Records written by earlier versions on a non-UTC machine
   still hold local time.

@@ -6,7 +6,7 @@ or ships data can leak information.
 ## What is redacted
 
 Since 1.7.0 crew-logger hides values by the NAME they are stored under, in one shared module
-(`cl.redaction`). Matching ignores case, `_`, `-`, spaces and camelCase, so `api_key`, `X-API-Key` and
+(`crew_logger.redaction`). Matching ignores case, `_`, `-`, spaces and camelCase, so `api_key`, `X-API-Key` and
 `openaiApiKey` all match. It covers API keys, tokens (access, refresh, id, auth, bearer, session),
 secrets, passwords, authorization and cookie headers, private keys, credentials, connection strings,
 webhook URLs and signing keys. Counters such as `total_tokens` and names such as `key`, `session_id` and
@@ -15,7 +15,7 @@ webhook URLs and signing keys. Counters such as `total_tokens` and names such as
 It is applied to `extra`, `metadata`, the entity, the error, `http_details` (URL userinfo, query and
 fragment, headers, params, JSON and form bodies, redacted before they are cut to length), the decorator
 `parameters`, and every handler (console, file, HTTP, Datadog, LangSmith). Add your own names with
-`cl.register_sensitive_names(...)`; the defaults cannot be turned off. When reading a value raises an ordinary error
+`crew_logger.register_sensitive_names(...)`; the defaults cannot be turned off. When reading a value raises an ordinary error
 (`AttributeError`, `TypeError`, `ValueError`, `LookupError`, `OSError`, `RuntimeError`, `ArithmeticError`),
 that value is replaced and the log event is kept.
 
@@ -46,7 +46,7 @@ Only the latest release receives security fixes.
 
 ## Scope
 
-In scope: redaction of sensitive headers, parameters and prompts in `cl.llm`, `cl.llm_httpx`,
-`cl.llm_asgi` and `cl.safe`; the HTTP, file and cloud handlers; and the TypeScript package in `ts/`.
+In scope: redaction of sensitive headers, parameters and prompts in `crew_logger.llm`, `crew_logger.llm_httpx`,
+`crew_logger.llm_asgi` and `crew_logger.safe`; the HTTP, file and cloud handlers; and the TypeScript package in `ts/`.
 Out of scope: weaknesses in the log destinations you configure, or in how an application uses the
 logger.

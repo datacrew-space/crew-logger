@@ -7,7 +7,7 @@ CrewLogger is a structured logging system with support for multiple output handl
 ## Project Structure
 
 ```
-cl/
+crew_logger/
 ├── client/                      # Core data models and utilities
 │   ├── __init__.py             # Module exports
 │   ├── enums.py                # LogLevel enum
@@ -211,7 +211,7 @@ Extracts entity information from function arguments:
 ### Basic Console Logging
 
 ```python
-from cl import get_logger, LogLevel
+from crew_logger import get_logger, LogLevel
 
 logger = get_logger("myapp")
 
@@ -222,7 +222,7 @@ await logger.error("Something went wrong", extra={"error_code": 500})
 ### Console + File Logging
 
 ```python
-from cl import CrewLogger, create_console_file_config
+from crew_logger import CrewLogger, create_console_file_config
 
 config = create_console_file_config(
     file_path="logs/app.log",
@@ -237,7 +237,7 @@ await logger.info("Logging to both console and file")
 ### Datadog Integration
 
 ```python
-from cl import CrewLogger, create_console_datadog_config
+from crew_logger import CrewLogger, create_console_datadog_config
 
 config = create_console_datadog_config(
     datadog_api_key="your-api-key",
@@ -252,7 +252,7 @@ await logger.info("Sent to both console and Datadog")
 ### Using the Decorator
 
 ```python
-from cl import log_function_call, LogLevel
+from crew_logger import log_function_call, LogLevel
 
 @log_function_call(
     action_name="fetch_data",
@@ -267,7 +267,7 @@ async def fetch_user_data(user_id: str):
 ### Structured Logging with Context
 
 ```python
-from cl import get_logger, LogEntity, HTTPDetails
+from crew_logger import get_logger, LogEntity, HTTPDetails
 
 logger = get_logger("myapp")
 

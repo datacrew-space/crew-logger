@@ -15,7 +15,7 @@ methods because print() is synchronous; async code uses ``await logger.info(...)
 
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
 
 # A made-up value. Never put a real key in an example.
 FAKE_API_KEY = "demo-key-not-real-123"  # pragma: allowlist secret

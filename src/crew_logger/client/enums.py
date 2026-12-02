@@ -1,10 +1,10 @@
 """
-Logging level enumeration for cl.
+Logging level enumeration for crew-logger.
 
-This module defines the standard log levels used throughout the cl library.
+This module defines the standard log levels used throughout the crew-logger library.
 
 Example:
-    >>> from cl import LogLevel
+    >>> from crew_logger import LogLevel
     >>> level = LogLevel.INFO
     >>> level.should_log(LogLevel.WARNING)  # True, INFO logs WARNING
     True
@@ -17,7 +17,7 @@ from enum import Enum
 
 class LogLevel(str, Enum):
     """
-    Standard logging levels for cl.
+    Standard logging levels for crew-logger.
 
     Log levels are ordered by severity from least to most severe:
     DEBUG < INFO < WARNING < ERROR < CRITICAL
@@ -33,7 +33,7 @@ class LogLevel(str, Enum):
         CRITICAL: Critical errors that may cause the system to stop working.
 
     Example:
-        >>> from cl import LogLevel, ConsoleLogConfig
+        >>> from crew_logger import LogLevel, ConsoleLogConfig
         >>> # Only log WARNING and above
         >>> config = ConsoleLogConfig(level=LogLevel.WARNING)
         >>> # Convert from string

@@ -21,10 +21,10 @@ Covers:
 import asyncio
 from typing import Any, List
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel, MultiHandlerLogConfig
-from cl.client.models import LogEntry
-from cl.configs.multi_handler import HandlerConfig
-from cl.handlers.base import LogHandler
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel, MultiHandlerLogConfig
+from crew_logger.client.models import LogEntry
+from crew_logger.configs.multi_handler import HandlerConfig
+from crew_logger.handlers.base import LogHandler
 
 
 def run(coro):
@@ -118,7 +118,7 @@ def test_handler_construction_failure_is_skipped_not_fatal(tmp_path, capsys):
     # NotADirectoryError.
     blocking_file = tmp_path / "not_a_dir"
     blocking_file.write_text("x")
-    bad_destination = str(blocking_file / "subdir" / "cl.log")
+    bad_destination = str(blocking_file / "subdir" / "crew_logger.log")
 
     config = MultiHandlerLogConfig(
         handlers=[

@@ -2,7 +2,7 @@
 """
 Example: Simple Datadog Logging with Environment Variables
 
-This example demonstrates how to properly configure and use cl to send
+This example demonstrates how to properly configure and use crew-logger to send
 simple logs to Datadog using configuration from .env file.
 
 This uses the DatadogHandler that actually sends logs to Datadog.
@@ -29,7 +29,7 @@ except ModuleNotFoundError:
     print("Warning: python-dotenv not installed. Using environment variables directly.")
     print("Install with: pip install python-dotenv")
 
-from cl import CrewLogger, DatadogLogConfig, LogLevel, set_global_logger
+from crew_logger import CrewLogger, DatadogLogConfig, LogLevel, set_global_logger
 
 
 def setup_datadog_logger() -> CrewLogger:

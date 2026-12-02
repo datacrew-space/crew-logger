@@ -1,9 +1,9 @@
 """Name-based redaction of values in structured data.
 
-Self-contained and standard library only (no imports from ``cl``), so it can be lifted into a
+Self-contained and standard library only (no imports from ``crew_logger``), so it can be lifted into a
 shared package unchanged. The caller chooses the replacement text by building a :class:`Redactor`.
 The last section of the file is the crew-logger binding: one default instance and the module-level
-functions the rest of ``cl`` calls.
+functions the rest of ``crew_logger`` calls.
 
 What it does: a value is replaced when the *name* it is stored under (a dict key, a header name, a
 query parameter, a dataclass field) looks like a credential, for example ``api_key``,

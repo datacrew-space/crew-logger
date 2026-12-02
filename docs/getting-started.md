@@ -1,6 +1,6 @@
 # Getting Started with CrewLogger
 
-A step-by-step introduction to the cl library.
+A step-by-step introduction to the crew-logger library.
 
 ## Prerequisites
 
@@ -19,16 +19,16 @@ pip install "git+https://github.com/datacrew-space/crew-logger"
 
 ```bash
 # With Datadog support
-pip install "cl[datadog] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[datadog] @ git+https://github.com/datacrew-space/crew-logger"
 
 # With LangSmith support
-pip install "cl[langsmith] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[langsmith] @ git+https://github.com/datacrew-space/crew-logger"
 
 # With development tools
-pip install "cl[dev] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[dev] @ git+https://github.com/datacrew-space/crew-logger"
 
 # With all extras
-pip install "cl[all] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[all] @ git+https://github.com/datacrew-space/crew-logger"
 ```
 
 ### From Source
@@ -45,7 +45,7 @@ pip install -e .
 
 ```python
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 ```
 
 ### Step 2: Create a Configuration
@@ -69,7 +69,7 @@ logger = CrewLogger(config, app_name="my_first_app")
 
 ```python
 async def main():
-    await logger.info("Hello, cl!")
+    await logger.info("Hello, crew-logger!")
     await logger.warning("This is a warning")
     await logger.error("Something went wrong")
 
@@ -83,7 +83,7 @@ asyncio.run(main())
 
 ```python
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 
 async def main():
     # Configure
@@ -106,14 +106,14 @@ asyncio.run(main())
 ## Import patterns
 
 ```python
-from cl import CrewLogger, ConsoleLogConfig, LogLevel     # most scripts
-from cl import LogEntity, HTTPDetails                      # context objects
-from cl import log_call, LogDecoratorConfig                # decorators
-from cl import correlation_manager, Correlation, MultiTenant  # tracing
-from cl import get_logger, set_global_logger               # global logger
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel     # most scripts
+from crew_logger import LogEntity, HTTPDetails                      # context objects
+from crew_logger import log_call, LogDecoratorConfig                # decorators
+from crew_logger import correlation_manager, Correlation, MultiTenant  # tracing
+from crew_logger import get_logger, set_global_logger               # global logger
 ```
 
-Import from the package root (`from cl import ...`): that is the public API.
+Import from the package root (`from crew_logger import ...`): that is the public API.
 
 ## Understanding Log Levels
 
@@ -144,10 +144,10 @@ config = ConsoleLogConfig(level=LogLevel.DEBUG)
 For simpler applications, use the global logger:
 
 ```python
-from cl import get_logger
+from crew_logger import get_logger
 
 # Get the global logger (colored console + /logs file output)
-# Override file path with CL_DEFAULT_LOG_PATH
+# Override file path with CREW_LOGGER_DEFAULT_LOG_PATH
 logger = get_logger("my_app")
 
 async def some_function():
@@ -170,7 +170,7 @@ await logger.info(
 ### Entity Context
 
 ```python
-from cl import LogEntity
+from crew_logger import LogEntity
 
 entity = LogEntity(
     type="dataset",
@@ -199,7 +199,7 @@ await logger.info(
 Automatically log function calls:
 
 ```python
-from cl import log_call
+from crew_logger import log_call
 
 @log_call(action_name="process", include_params=True)
 async def process_data(data_id: str):

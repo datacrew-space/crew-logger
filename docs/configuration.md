@@ -1,6 +1,6 @@
 # CrewLogger Configuration Guide
 
-Complete guide to configuring cl for different use cases.
+Complete guide to configuring crew-logger for different use cases.
 
 ## Table of Contents
 
@@ -32,7 +32,7 @@ CrewLogger uses configuration classes to define logging behavior:
 ### Basic Console Setup
 
 ```python
-from cl import ConsoleLogConfig, LogLevel
+from crew_logger import ConsoleLogConfig, LogLevel
 
 config = ConsoleLogConfig(
     level=LogLevel.INFO
@@ -83,7 +83,7 @@ prod_config = ConsoleLogConfig(
 ### Using Factory Function
 
 ```python
-from cl import create_file_config, LogLevel
+from crew_logger import create_file_config, LogLevel
 
 config = create_file_config(
     file_path="logs/application.log",
@@ -94,7 +94,7 @@ config = create_file_config(
 ### Combined Console + File
 
 ```python
-from cl import create_console_file_config
+from crew_logger import create_console_file_config
 
 config = create_console_file_config(
     file_path="logs/app.log",
@@ -114,8 +114,8 @@ config = create_console_file_config(
 ### Basic Multi-Handler
 
 ```python
-from cl import ConsoleLogConfig, LogLevel, MultiHandlerLogConfig
-from cl.configs import HandlerConfig
+from crew_logger import ConsoleLogConfig, LogLevel, MultiHandlerLogConfig
+from crew_logger.configs import HandlerConfig
 
 config = MultiHandlerLogConfig(
     level=LogLevel.INFO,
@@ -148,8 +148,8 @@ config = MultiHandlerLogConfig(
 ### Cloud Handler in Multi-Handler
 
 ```python
-from cl import ConsoleLogConfig, DatadogLogConfig, LogLevel, MultiHandlerLogConfig
-from cl.configs import HandlerConfig
+from crew_logger import ConsoleLogConfig, DatadogLogConfig, LogLevel, MultiHandlerLogConfig
+from crew_logger.configs import HandlerConfig
 
 datadog_config = DatadogLogConfig(
     api_key="your-api-key",
@@ -176,7 +176,7 @@ config = MultiHandlerLogConfig(
 ### Datadog
 
 ```python
-from cl import DatadogLogConfig, LogLevel
+from crew_logger import DatadogLogConfig, LogLevel
 
 config = DatadogLogConfig(
     api_key="your-datadog-api-key",
@@ -194,7 +194,7 @@ config = DatadogLogConfig(
 ### Console + Datadog
 
 ```python
-from cl import create_console_datadog_config
+from crew_logger import create_console_datadog_config
 
 config = create_console_datadog_config(
     datadog_api_key="your-api-key",
@@ -207,12 +207,12 @@ config = create_console_datadog_config(
 ### LangSmith
 
 ```python
-from cl import LangSmithLogConfig, LogLevel
+from crew_logger import LangSmithLogConfig, LogLevel
 
 config = LangSmithLogConfig(
     api_key="your-langsmith-api-key",
     project_name="observability",
-    tags=["cl", "production"],
+    tags=["crew-logger", "production"],
     level=LogLevel.INFO,
 )
 ```
@@ -229,12 +229,12 @@ await logger.info(
 ### Console + LangSmith
 
 ```python
-from cl import create_console_langsmith_config
+from crew_logger import create_console_langsmith_config
 
 config = create_console_langsmith_config(
     api_key="your-langsmith-api-key",
     project_name="observability",
-    tags=["cl", "production"],
+    tags=["crew-logger", "production"],
     level=LogLevel.INFO,
 )
 ```
@@ -265,7 +265,7 @@ Quick configuration creation:
 ### Examples
 
 ```python
-from cl import (
+from crew_logger import (
     create_console_config,
     create_file_config,
     create_console_file_config,
@@ -301,7 +301,7 @@ cloud = create_console_datadog_config(
 langsmith = create_console_langsmith_config(
     api_key="your-langsmith-api-key",
     project_name="observability",
-    tags=["cl", "prod"],
+    tags=["crew-logger", "prod"],
     level=LogLevel.INFO,
 )
 ```
@@ -311,7 +311,7 @@ langsmith = create_console_langsmith_config(
 ### Log Level
 
 ```python
-from cl import LogLevel
+from crew_logger import LogLevel
 
 # Available levels (in order of severity)
 LogLevel.DEBUG      # Most verbose
@@ -345,7 +345,7 @@ config = ConsoleLogConfig(
 
 ```python
 import os
-from cl import ConsoleLogConfig, LogLevel, create_console_datadog_config
+from crew_logger import ConsoleLogConfig, LogLevel, create_console_datadog_config
 
 env = os.getenv("ENVIRONMENT", "development")
 
@@ -373,7 +373,7 @@ else:
 ### Configuration Factory Pattern
 
 ```python
-from cl import (
+from crew_logger import (
     LogConfig,
     ConsoleLogConfig,
     LogLevel,

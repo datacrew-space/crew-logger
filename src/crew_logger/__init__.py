@@ -11,18 +11,18 @@ A comprehensive, async-first logging framework with support for:
 
 Quick Start:
     >>> import asyncio
-    >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+    >>> from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
     >>>
     >>> async def main():
     ...     config = ConsoleLogConfig(level=LogLevel.INFO)
     ...     logger = CrewLogger(config, "my_app")
-    ...     await logger.info("Hello, cl!")
+    ...     await logger.info("Hello, crew-logger!")
     ...     await logger.close()
     >>>
     >>> asyncio.run(main())
 
 Using the decorator:
-    >>> from cl import log_call
+    >>> from crew_logger import log_call
     >>>
     >>> @log_call(action_name="process", include_params=True)
     ... async def process_data(data_id: str):

@@ -12,7 +12,7 @@ The CrewLogger class is the primary entry point for logging operations. It suppo
 
 Example:
     >>> import asyncio
-    >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+    >>> from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
     >>>
     >>> async def main():
     ...     config = ConsoleLogConfig(level=LogLevel.INFO)
@@ -55,7 +55,7 @@ class CrewLogger:
     """
     Enhanced logger with structured logging and multiple handlers.
 
-    The main logger class for cl that provides async-first structured
+    The main logger class for crew-logger that provides async-first structured
     logging with support for multiple output handlers, correlation tracking,
     and automatic buffering.
 
@@ -72,7 +72,7 @@ class CrewLogger:
 
     Example:
         >>> import asyncio
-        >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+        >>> from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
         >>>
         >>> async def main():
         ...     config = ConsoleLogConfig(level=LogLevel.INFO)
@@ -106,7 +106,7 @@ class CrewLogger:
             LogConfigError: If the configuration is invalid.
 
         Example:
-            >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+            >>> from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
             >>> config = ConsoleLogConfig(level=LogLevel.DEBUG, pretty_print=True)
             >>> logger = CrewLogger(config, "my_service")
 
@@ -186,7 +186,7 @@ class CrewLogger:
                     raise LogConfigError(f"Unknown handler type: {handler_type}")
             except Exception as e:  # noqa: BLE001
                 print(  # noqa: T201  # last resort: the logger itself failed
-                    f"[cl.logger] failed to initialize '{handler_type}' log "
+                    f"[crew_logger.logger] failed to initialize '{handler_type}' log "
                     f"handler, continuing without it: {e}",
                     file=sys.stderr,
                 )
@@ -463,7 +463,7 @@ class CrewLogger:
                     success = False
             except Exception as e:  # noqa: BLE001
                 print(  # noqa: T201  # last resort: the logger itself failed
-                    f"[cl.logger] log handler {type(handler).__name__} failed "
+                    f"[crew_logger.logger] log handler {type(handler).__name__} failed "
                     f"during flush, continuing: {e}",
                     file=sys.stderr,
                 )
@@ -673,7 +673,7 @@ def _report_sync_write_failure(task: "Task[Any]") -> None:
     exc = task.exception()
     if exc is not None:
         print(  # noqa: T201  # last resort: the logger itself failed
-            f"[cl.logger] sync log write failed: {type(exc).__name__}: {exc}",
+            f"[crew_logger.logger] sync log write failed: {type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
 
@@ -712,7 +712,7 @@ def _drive_emit(logger: Any, make_coro: Callable[[], Any]) -> None:
     asyncio.run(_run_and_flush())
 
 
-DEFAULT_LOG_PATH = os.getenv("CL_DEFAULT_LOG_PATH", "/logs/cl.log")
+DEFAULT_LOG_PATH = os.getenv("CREW_LOGGER_DEFAULT_LOG_PATH", "/logs/crew_logger.log")
 
 
 def _build_default_config() -> MultiHandlerLogConfig:
@@ -757,13 +757,13 @@ def get_logger(app_name: str = "crew_logger") -> CrewLogger:
         CrewLogger: The global logger instance.
 
     Example:
-        >>> from cl import get_logger
+        >>> from crew_logger import get_logger
         >>> logger = get_logger("my_app")
         >>> await logger.info("Using global logger")
 
     Note:
         The default global logger writes to console (colored text) and to
-        ``DEFAULT_LOG_PATH`` (JSON). Override ``CL_DEFAULT_LOG_PATH``
+        ``DEFAULT_LOG_PATH`` (JSON). Override ``CREW_LOGGER_DEFAULT_LOG_PATH``
         to change the file destination, or use set_global_logger() with a
         pre-configured CrewLogger instance.
     """
@@ -786,7 +786,7 @@ def set_global_logger(logger: CrewLogger) -> None:
         logger: A pre-configured CrewLogger instance.
 
     Example:
-        >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel, set_global_logger
+        >>> from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel, set_global_logger
         >>> config = ConsoleLogConfig(level=LogLevel.DEBUG, pretty_print=True)
         >>> custom_logger = CrewLogger(config, "my_app")
         >>> set_global_logger(custom_logger)

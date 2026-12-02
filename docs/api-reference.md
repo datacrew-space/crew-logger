@@ -1,6 +1,6 @@
 # CrewLogger API Reference
 
-Complete API documentation for the cl library.
+Complete API documentation for the crew-logger library.
 
 ## Table of Contents
 
@@ -34,7 +34,7 @@ Complete API documentation for the cl library.
 The main logger class for structured logging with multiple handlers.
 
 ```python
-from cl import CrewLogger
+from crew_logger import CrewLogger
 ```
 
 #### Constructor
@@ -49,7 +49,7 @@ CrewLogger(config: LogConfig, app_name: str)
 
 **Example:**
 ```python
-from cl import CrewLogger, ConsoleLogConfig
+from crew_logger import CrewLogger, ConsoleLogConfig
 
 config = ConsoleLogConfig(level=LogLevel.INFO)
 logger = CrewLogger(config, "my_app")
@@ -185,7 +185,7 @@ logger.end_request()
 Enumeration of standard logging levels.
 
 ```python
-from cl import LogLevel
+from crew_logger import LogLevel
 ```
 
 #### Values
@@ -237,7 +237,7 @@ if LogLevel.INFO.should_log(LogLevel.DEBUG):
 Structured log entry with all contextual information.
 
 ```python
-from cl import LogEntry
+from crew_logger import LogEntry
 ```
 
 #### Attributes
@@ -302,7 +302,7 @@ json_str = entry.to_json()
 Entity information for logging.
 
 ```python
-from cl import LogEntity
+from crew_logger import LogEntity
 ```
 
 #### Constructor
@@ -359,7 +359,7 @@ entity_dict = entity.to_dict()
 HTTP request/response details for logging.
 
 ```python
-from cl import HTTPDetails
+from crew_logger import HTTPDetails
 ```
 
 #### Constructor
@@ -404,7 +404,7 @@ Convert to dictionary.
 Correlation information for distributed tracing.
 
 ```python
-from cl import Correlation
+from crew_logger import Correlation
 ```
 
 #### Constructor
@@ -433,7 +433,7 @@ correlation = Correlation(
 Multi-tenant context information.
 
 ```python
-from cl import MultiTenant
+from crew_logger import MultiTenant
 ```
 
 #### Constructor
@@ -463,7 +463,7 @@ tenant = MultiTenant(
 Manages correlation IDs and context propagation.
 
 ```python
-from cl import correlation_manager
+from crew_logger import correlation_manager
 ```
 
 #### Methods
@@ -522,7 +522,7 @@ Get current correlation context.
 Abstract base configuration class.
 
 ```python
-from cl import LogConfig
+from crew_logger import LogConfig
 ```
 
 #### Attributes
@@ -547,7 +547,7 @@ from cl import LogConfig
 Console-specific log configuration.
 
 ```python
-from cl import ConsoleLogConfig
+from crew_logger import ConsoleLogConfig
 ```
 
 **Example:**
@@ -566,7 +566,7 @@ config = ConsoleLogConfig(
 Datadog-specific log configuration.
 
 ```python
-from cl import DatadogLogConfig
+from crew_logger import DatadogLogConfig
 ```
 
 #### Additional Attributes
@@ -597,8 +597,8 @@ config = DatadogLogConfig(
 Configuration for multiple handlers.
 
 ```python
-from cl import ConsoleLogConfig, LogLevel, MultiHandlerLogConfig
-from cl.configs import HandlerConfig
+from crew_logger import ConsoleLogConfig, LogLevel, MultiHandlerLogConfig
+from crew_logger.configs import HandlerConfig
 ```
 
 **Example:**
@@ -632,7 +632,7 @@ config = MultiHandlerLogConfig(
 Decorator for automatic function call logging.
 
 ```python
-from cl import log_call
+from crew_logger import log_call
 ```
 
 #### Parameters
@@ -664,7 +664,7 @@ async def process_data(data_id: str):
 Advanced configuration for log_call decorator.
 
 ```python
-from cl import LogDecoratorConfig
+from crew_logger import LogDecoratorConfig
 ```
 
 #### Constructor
@@ -691,7 +691,7 @@ LogDecoratorConfig(
 ### create_console_config
 
 ```python
-from cl import create_console_config
+from crew_logger import create_console_config
 
 config = create_console_config(
     level=LogLevel.INFO,
@@ -702,7 +702,7 @@ config = create_console_config(
 ### create_file_config
 
 ```python
-from cl import create_file_config
+from crew_logger import create_file_config
 
 config = create_file_config(
     file_path="logs/app.log",
@@ -713,7 +713,7 @@ config = create_file_config(
 ### create_console_file_config
 
 ```python
-from cl import create_console_file_config
+from crew_logger import create_console_file_config
 
 config = create_console_file_config(
     file_path="logs/app.log",
@@ -725,7 +725,7 @@ config = create_console_file_config(
 ### create_console_datadog_config
 
 ```python
-from cl import create_console_datadog_config
+from crew_logger import create_console_datadog_config
 
 config = create_console_datadog_config(
     datadog_api_key="your-api-key",
@@ -737,7 +737,7 @@ config = create_console_datadog_config(
 ### create_console_file_datadog_config
 
 ```python
-from cl import create_console_file_datadog_config
+from crew_logger import create_console_file_datadog_config
 
 config = create_console_file_datadog_config(
     file_path="logs/app.log",
@@ -750,7 +750,7 @@ config = create_console_file_datadog_config(
 ### create_file_datadog_config
 
 ```python
-from cl import create_file_datadog_config
+from crew_logger import create_file_datadog_config
 
 config = create_file_datadog_config(
     file_path="logs/app.log",
@@ -804,14 +804,14 @@ Sends logs to Azure Log Analytics: not implemented. Constructing it raises `NotI
 ### get_logger
 
 ```python
-from cl import get_logger
+from crew_logger import get_logger
 
 logger = get_logger("my_app")
 ```
 
 Get or create the global logger instance. Defaults to colored console output
-plus JSON file output at `/logs/cl.log` (override with
-`CL_DEFAULT_LOG_PATH`).
+plus JSON file output at `/logs/crew_logger.log` (override with
+`CREW_LOGGER_DEFAULT_LOG_PATH`).
 
 **Parameters:**
 - `app_name` (`str`): Application name (default: "crew_logger")
@@ -821,7 +821,7 @@ plus JSON file output at `/logs/cl.log` (override with
 ### set_global_logger
 
 ```python
-from cl import set_global_logger
+from crew_logger import set_global_logger
 
 set_global_logger(my_custom_logger)
 ```
@@ -834,7 +834,7 @@ Set the global logger instance.
 ### extract_entity_from_args
 
 ```python
-from cl import extract_entity_from_args
+from crew_logger import extract_entity_from_args
 
 entity = extract_entity_from_args(args, kwargs)
 ```
@@ -851,23 +851,23 @@ Extract entity information from function arguments.
 
 ## LLM call logging
 
-- `cl.LLMCall(logger=None, *, endpoint, source, request, model, stream, backend, conversation_id, url, method)`:
+- `crew_logger.LLMCall(logger=None, *, endpoint, source, request, model, stream, backend, conversation_id, url, method)`:
   one record per call. Methods: `first_byte()`, `chunk()`, `observe(obj)`, `set_resolved(model, backend)`,
   `set_usage(prompt_tokens, completion_tokens)`, `set_status_code(code)`, `cancelled()`,
   `await finish(exc=None, error_text=None)`, `finish_sync(...)`, `track_stream(stream)`.
   Usable as `async with` or `with`; never swallows the exception.
-- `cl.llm.classify_llm_error(status_code, error_type, text)`: failure class (text is not stored).
-- `cl.llm.describe_request(payload)` / `describe_response(obj)`: whitelisted scalars only.
-- `cl.llm.resolve_conversation_id(headers, metadata)`, `resolve_source(headers, explicit, header)`,
+- `crew_logger.llm.classify_llm_error(status_code, error_type, text)`: failure class (text is not stored).
+- `crew_logger.llm.describe_request(payload)` / `describe_response(obj)`: whitelisted scalars only.
+- `crew_logger.llm.resolve_conversation_id(headers, metadata)`, `resolve_source(headers, explicit, header)`,
   `adopt_trace_id(value)`.
-- `cl.llm.SSEUsageSniffer(call).feed(bytes)`: usage from raw SSE bytes, bounded buffer.
-- `cl.llm_httpx.LLMLoggingTransport(transport=None, logger=None, source=None, source_header="X-LLM-Source")` and
+- `crew_logger.llm.SSEUsageSniffer(call).feed(bytes)`: usage from raw SSE bytes, bounded buffer.
+- `crew_logger.llm_httpx.LLMLoggingTransport(transport=None, logger=None, source=None, source_header="X-LLM-Source")` and
   `AsyncLLMLoggingTransport`: httpx transports that log OpenAI-compatible calls (needs the `llm` extra).
-- `cl.llm_asgi.LLMLoggingMiddleware(app, logger=None, source=None, source_header="X-LLM-Source")`: pure ASGI
-  middleware that logs OpenAI-compatible POSTs (no extra needed); `cl.llm_asgi.get_llm_call(scope)` returns
+- `crew_logger.llm_asgi.LLMLoggingMiddleware(app, logger=None, source=None, source_header="X-LLM-Source")`: pure ASGI
+  middleware that logs OpenAI-compatible POSTs (no extra needed); `crew_logger.llm_asgi.get_llm_call(scope)` returns
   the in-flight `LLMCall` (also `scope["state"]["llm_call"]`).
-- `cl.llm.LLMCall.set_request(payload)`, `set_source(label)`, `set_conversation_id(id)`: add fields once known.
-- `cl.safe_log_config(**overrides)`: a `LogDecoratorConfig` that never records payloads or exception text
+- `crew_logger.llm.LLMCall.set_request(payload)`, `set_source(label)`, `set_conversation_id(id)`: add fields once known.
+- `crew_logger.safe_log_config(**overrides)`: a `LogDecoratorConfig` that never records payloads or exception text
   (`LogDecoratorConfig(redact_exceptions=True)` is the new flag behind it; default `False`).
 
 ## See Also

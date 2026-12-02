@@ -53,7 +53,7 @@ class HttpLogHandler(LogHandler):
 
     Usage::
 
-        from cl.handlers.http import HttpLogConfig, HttpLogHandler
+        from crew_logger.handlers.http import HttpLogConfig, HttpLogHandler
 
         config = HttpLogConfig(
             endpoint_url="https://logs.example.com/api/v1/logs",

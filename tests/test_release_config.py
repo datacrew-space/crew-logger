@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-import cl
+import crew_logger
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
@@ -24,8 +24,8 @@ def _pyproject_version():
 
 def _lock_version():
     text = (ROOT / "uv.lock").read_text(encoding="utf8")
-    entry = re.search(r'^name = "cl"\n(version = "[^"]+")', text, re.MULTILINE)
-    assert entry is not None, "uv.lock has no entry for the cl package"
+    entry = re.search(r'^name = "crew-logger"\n(version = "[^"]+")', text, re.MULTILINE)
+    assert entry is not None, "uv.lock has no entry for the crew-logger package"
     return VERSION.search(entry.group(1)).group(1)
 
 
@@ -34,7 +34,7 @@ def test_manifest_pyproject_lock_and_module_agree():
         "manifest": _manifest_version(),
         "pyproject.toml": _pyproject_version(),
         "uv.lock": _lock_version(),
-        "__version__": cl.__version__,
+        "__version__": crew_logger.__version__,
     }
     assert len(set(versions.values())) == 1, versions
 
@@ -45,7 +45,7 @@ def test_release_config_releases_only_the_python_package_at_the_root():
     )
     assert list(config["packages"]) == ["."]
     package = config["packages"]["."]
-    assert package["package-name"] == "cl"
+    assert package["package-name"] == "crew-logger"
     assert package["exclude-paths"] == ["ts"]
     assert config["bump-minor-pre-major"] is True
     extra = package["extra-files"]

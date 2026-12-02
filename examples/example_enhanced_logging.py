@@ -10,7 +10,13 @@ This example demonstrates the new enhanced logging features:
 
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call, set_global_logger
+from crew_logger import (
+    ConsoleLogConfig,
+    CrewLogger,
+    LogLevel,
+    log_call,
+    set_global_logger,
+)
 
 # Set up JSON console logger to see the actual output
 console_config = ConsoleLogConfig(

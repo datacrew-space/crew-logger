@@ -1,7 +1,7 @@
 /**
  * crew-logger-ts's core schema types.
  *
- * Mirrors `cl.client.models.LogEntry` (crew-logger's Python `LogEntry`) by
+ * Mirrors `crew_logger.client.models.LogEntry` (crew-logger's Python `LogEntry`) by
  * design: Datadog-shaped structured logs
  * correlated by plain IDs, not a Langfuse/LangSmith-style typed observation
  * graph. HTTP- and tenancy-specific fields Python carries (`entity`, `http_details`,

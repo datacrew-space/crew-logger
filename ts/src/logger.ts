@@ -65,7 +65,7 @@ function defaultSink(line: string): void {
  * custom-metadata extension point — see `types.ts`'s `LogEntry` doc).
  *
  * Construct via `getLogger<TMetadata>(appName, module)` rather than `new
- * Logger(...)` directly — matches Python `cl.get_logger()`'s call shape.
+ * Logger(...)` directly — matches Python `crew_logger.get_logger()`'s call shape.
  */
 export class Logger<TMetadata = Record<string, unknown>> {
   constructor(

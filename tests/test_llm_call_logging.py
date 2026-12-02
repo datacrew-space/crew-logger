@@ -9,8 +9,8 @@ import json
 
 import pytest
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel
-from cl.llm import (
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+from crew_logger.llm import (
     LLMCall,
     SSEUsageSniffer,
     adopt_trace_id,
@@ -414,7 +414,7 @@ def test_resolve_source_prefers_explicit_then_header():
 
 
 def test_adopt_trace_id_valid_invalid_absent():
-    from cl import correlation_manager
+    from crew_logger import correlation_manager
 
     assert adopt_trace_id("trace-abc.1") == "trace-abc.1"
     assert correlation_manager.trace_id_var.get() == "trace-abc.1"

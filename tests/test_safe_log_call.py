@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call
-from cl.safe import safe_log_config
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel, log_call
+from crew_logger.safe import safe_log_config
 
 BODY = "BODY-SECRET"
 HDR = "Bearer HDR-SECRET"

@@ -1,6 +1,6 @@
 # CrewLogger Usage Guide
 
-A comprehensive guide to using the cl library for structured logging with support for cloud providers, multi-tenancy, and distributed tracing.
+A comprehensive guide to using the crew-logger library for structured logging with support for cloud providers, multi-tenancy, and distributed tracing.
 
 ## Table of Contents
 
@@ -18,7 +18,7 @@ Install and first steps are in [Getting Started](./getting-started.md) and the [
 ### Creating a Logger
 
 ```python
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 
 # Console logger with default settings
 config = ConsoleLogConfig(level=LogLevel.INFO)
@@ -37,7 +37,7 @@ logger = CrewLogger(config, app_name="my_app")
 CrewLogger supports standard log levels in order of increasing severity:
 
 ```python
-from cl import LogLevel
+from crew_logger import LogLevel
 
 # Available levels
 LogLevel.DEBUG      # Detailed debugging information
@@ -50,7 +50,7 @@ LogLevel.CRITICAL   # Critical errors requiring immediate attention
 ### Logging with Context
 
 ```python
-from cl import LogEntity
+from crew_logger import LogEntity
 
 # Log with entity information
 entity = LogEntity(
@@ -80,7 +80,7 @@ await logger.info(
 ### HTTP Details
 
 ```python
-from cl import HTTPDetails
+from crew_logger import HTTPDetails
 
 http_details = HTTPDetails(
     method="GET",
@@ -106,7 +106,7 @@ Console, file, multi-handler, Datadog and LangSmith configuration, and the facto
 ### Basic Decorator Usage
 
 ```python
-from cl import log_call, LogLevel
+from crew_logger import log_call, LogLevel
 
 @log_call()
 async def process_data(data_id: str):
@@ -130,7 +130,7 @@ async def process_order(order_id: str, customer_id: str):
 For advanced customization:
 
 ```python
-from cl import log_call, LogDecoratorConfig
+from crew_logger import log_call, LogDecoratorConfig
 
 config = LogDecoratorConfig(
     action_name="custom_action",
@@ -150,7 +150,7 @@ async def my_function(user_id: str, password: str):
 ### Logger Injection
 
 ```python
-from cl import log_call, get_logger
+from crew_logger import log_call, get_logger
 
 # Using logger getter for late binding
 @log_call(logger_getter=get_logger)
@@ -165,7 +165,7 @@ async def another_function():
     pass
 ```
 
-## Logging OpenAI-compatible calls (`cl.llm`)
+## Logging OpenAI-compatible calls (`crew_logger.llm`)
 
 `LLMCall` writes one record per LLM call, built from a fixed whitelist of scalar
 fields: source label, requested and resolved model, backend, stream flag,
@@ -176,8 +176,8 @@ query strings are never read into the record. The fields live under
 `metadata["llm"]`; the conversation key goes in `session_id`.
 
 ```python
-from cl import LLMCall, get_logger
-from cl.llm import adopt_trace_id, resolve_conversation_id, resolve_source
+from crew_logger import LLMCall, get_logger
+from crew_logger.llm import adopt_trace_id, resolve_conversation_id, resolve_source
 
 adopt_trace_id(request.headers.get("x-trace-id"))      # join client and gateway lines
 async with LLMCall(
@@ -214,7 +214,7 @@ sites change. Only OpenAI-compatible POST paths (`/chat/completions`,
 <!-- skip-import-check -->
 ```python
 import httpx
-from cl.llm_httpx import LLMLoggingTransport  # AsyncLLMLoggingTransport for async
+from crew_logger.llm_httpx import LLMLoggingTransport  # AsyncLLMLoggingTransport for async
 
 client = httpx.Client(transport=LLMLoggingTransport(source="my-agent"))
 # openai.OpenAI(http_client=client)
@@ -233,7 +233,7 @@ exposes the in-flight call so routing code can add the resolved model and backen
 
 ```python
 from fastapi import FastAPI, Request
-from cl.llm_asgi import LLMLoggingMiddleware, get_llm_call
+from crew_logger.llm_asgi import LLMLoggingMiddleware, get_llm_call
 
 app = FastAPI()
 app.add_middleware(LLMLoggingMiddleware, source="gateway")  # source is optional
@@ -265,7 +265,7 @@ and `url` kwargs into the record, and an exception's text into the message. Use
 `safe_log_config()` on routes that carry prompts or tokens:
 
 ```python
-from cl import log_call, safe_log_config
+from crew_logger import log_call, safe_log_config
 
 @log_call(config=safe_log_config(), action_name="chat")
 async def chat(**kwargs): ...
@@ -276,7 +276,7 @@ async def chat(**kwargs): ...
 ### Using CorrelationManager
 
 ```python
-from cl import correlation_manager
+from crew_logger import correlation_manager
 
 # Start a new request context
 request_id = correlation_manager.start_request()
@@ -295,7 +295,7 @@ print(f"Span ID: {context['span_id']}")
 ### Request Lifecycle
 
 ```python
-from cl import CrewLogger, ConsoleLogConfig
+from crew_logger import CrewLogger, ConsoleLogConfig
 
 logger = CrewLogger(ConsoleLogConfig(), "my_app")
 
@@ -312,7 +312,7 @@ finally:
 ### Multi-Tenant Context
 
 ```python
-from cl import MultiTenant
+from crew_logger import MultiTenant
 
 tenant = MultiTenant(
     user_id="user123",
@@ -332,10 +332,10 @@ await logger.info(
 ### Global Logger Pattern
 
 ```python
-from cl import get_logger, set_global_logger, CrewLogger, ConsoleLogConfig
+from crew_logger import get_logger, set_global_logger, CrewLogger, ConsoleLogConfig
 
 # Option 1: Use default global logger (colored console + /logs file output)
-# Override file path with CL_DEFAULT_LOG_PATH
+# Override file path with CREW_LOGGER_DEFAULT_LOG_PATH
 logger = get_logger("my_app")
 
 # Option 2: Set custom global logger
@@ -375,7 +375,7 @@ async def process_data(data_id: str):
 ### API Request Logging
 
 ```python
-from cl import log_call, HTTPDetails
+from crew_logger import log_call, HTTPDetails
 
 @log_call(action_name="api_request")
 async def make_api_request(url: str, method: str = "GET"):
@@ -400,7 +400,7 @@ async def make_api_request(url: str, method: str = "GET"):
 
 ```python
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 
 async def main():
     # Initialize logger
@@ -428,7 +428,7 @@ if __name__ == "__main__":
 ### Console Color Output
 
 ```python
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
 
 config = ConsoleLogConfig(level=LogLevel.DEBUG, format="text")
 logger = CrewLogger(config, "my_app")
