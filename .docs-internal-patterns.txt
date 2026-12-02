@@ -1,0 +1,5 @@
+# Structural patterns for docs-internal-refs (see ci-workflows docs/docs-hooks.md). Private names go
+# in the private-terms denylist, never here, because this file is public.
+ADR-[0-9]+
+\.agents/
+AGENTS\.md

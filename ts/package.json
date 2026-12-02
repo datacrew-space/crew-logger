@@ -1,0 +1,44 @@
+{
+  "name": "crew-logger-ts",
+  "version": "0.1.1",
+  "description": "TypeScript sibling of crew-logger (cl) — Datadog-shaped structured logging with generic metadata and browser<->backend trace correlation.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "logging",
+    "structured-logging",
+    "observability",
+    "tracing",
+    "correlation"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --typecheck",
+    "test:watch": "vitest --typecheck",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vitest": "^4.1.10"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/datacrew-space/crew-logger.git",
+    "directory": "ts"
+  }
+}

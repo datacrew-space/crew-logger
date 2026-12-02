@@ -1,0 +1,118 @@
+"""
+CrewLogger - Structured Logging System for Python Applications
+
+A comprehensive, async-first logging framework with support for:
+- Multiple output handlers (console, file, cloud)
+- Structured logging with JSON support
+- Correlation tracking for distributed tracing
+- Cloud integrations (Datadog, AWS CloudWatch, GCP, Azure)
+- Async and sync support
+- Decorator-based automatic logging
+
+Quick Start:
+    >>> import asyncio
+    >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+    >>>
+    >>> async def main():
+    ...     config = ConsoleLogConfig(level=LogLevel.INFO)
+    ...     logger = CrewLogger(config, "my_app")
+    ...     await logger.info("Hello, cl!")
+    ...     await logger.close()
+    >>>
+    >>> asyncio.run(main())
+
+Using the decorator:
+    >>> from cl import log_call
+    >>>
+    >>> @log_call(action_name="process", include_params=True)
+    ... async def process_data(data_id: str):
+    ...     return {"status": "processed"}
+
+For more information, see:
+- USAGE.md: Comprehensive usage guide
+- API_REFERENCE.md: Complete API documentation
+- .ai/context.md: Quick reference for AI agents
+"""
+
+from .client import (
+    Correlation,
+    HTTPDetails,
+    LogEntity,
+    LogEntry,
+    LogLevel,
+    MultiTenant,
+    correlation_manager,
+)
+from .configs import (
+    AWSCloudWatchLogConfig,
+    AzureLogAnalyticsConfig,
+    ConsoleLogConfig,
+    DatadogLogConfig,
+    GCPLoggingConfig,
+    LangSmithLogConfig,
+    LogConfig,
+    MultiHandlerLogConfig,
+    build_config,
+    create_console_config,
+    create_console_datadog_config,
+    create_console_file_config,
+    create_console_file_datadog_config,
+    create_console_file_langsmith_config,
+    create_console_langsmith_config,
+    create_file_config,
+    create_file_datadog_config,
+    create_langsmith_config,
+)
+from .decorators import LogDecoratorConfig, log_call, log_function_call
+from .handlers.http import HttpLogConfig, HttpLogHandler
+from .llm import LLMCall
+from .logger import CrewLogger, get_logger, set_global_logger
+from .safe import safe_log_config
+from .utils import extract_entity_from_args
+
+__version__ = "1.6.0"
+
+__all__ = [
+    "AWSCloudWatchLogConfig",
+    "AzureLogAnalyticsConfig",
+    "ConsoleLogConfig",
+    "Correlation",
+    # Main logger
+    "CrewLogger",
+    "DatadogLogConfig",
+    "GCPLoggingConfig",
+    "HTTPDetails",
+    # HTTP ingest handler
+    "HttpLogConfig",
+    "HttpLogHandler",
+    "LLMCall",
+    "LangSmithLogConfig",
+    # Configurations
+    "LogConfig",
+    "LogDecoratorConfig",
+    "LogEntity",
+    "LogEntry",
+    # Core types
+    "LogLevel",
+    "MultiHandlerLogConfig",
+    "MultiTenant",
+    # Composable builder + factory functions
+    "build_config",
+    "correlation_manager",
+    "create_console_config",
+    "create_console_datadog_config",
+    "create_console_file_config",
+    "create_console_file_datadog_config",
+    "create_console_file_langsmith_config",
+    "create_console_langsmith_config",
+    "create_file_config",
+    "create_file_datadog_config",
+    "create_langsmith_config",
+    "extract_entity_from_args",
+    "get_logger",
+    # Decorators and utilities
+    "log_call",
+    "log_function_call",
+    "safe_log_config",
+    "set_global_logger",
+]

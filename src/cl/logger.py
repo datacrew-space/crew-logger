@@ -1,0 +1,795 @@
+"""
+CrewLogger - Enhanced Structured Logging System
+
+This is the main logger implementation that provides structured logging
+with support for multiple handlers, correlation tracking, and cloud integrations.
+
+The CrewLogger class is the primary entry point for logging operations. It supports:
+- Async logging methods (debug, info, warning, error, critical)
+- Multiple output handlers (console, file, cloud)
+- Automatic buffering and flushing
+- Correlation tracking for distributed tracing
+
+Example:
+    >>> import asyncio
+    >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+    >>>
+    >>> async def main():
+    ...     config = ConsoleLogConfig(level=LogLevel.INFO)
+    ...     logger = CrewLogger(config, "my_app")
+    ...     await logger.info("Application started")
+    ...     await logger.close()
+    >>>
+    >>> asyncio.run(main())
+
+Note:
+    All logging methods are async and must be awaited. Always call
+    logger.close() when shutting down to ensure all buffered logs are flushed.
+"""
+
+import asyncio
+import contextlib
+import os
+import sys
+import traceback
+from asyncio import Task
+from typing import Any, Callable, Dict, List, Optional, Set
+
+from .client.enums import LogLevel
+from .client.exceptions import LogConfigError
+from .client.models import LogEntry, correlation_manager
+from .configs.base import LogConfig
+from .configs.console import ConsoleLogConfig
+from .configs.multi_handler import HandlerConfig, MultiHandlerLogConfig
+from .handlers.base import LogHandler
+from .handlers.cloud.aws import AWSCloudWatchHandler
+from .handlers.cloud.azure import AzureLogAnalyticsHandler
+from .handlers.cloud.datadog import DatadogHandler
+from .handlers.cloud.gcp import GCPLoggingHandler
+from .handlers.cloud.langsmith import LangSmithHandler
+from .handlers.console import ConsoleHandler
+from .handlers.file import FileHandler
+
+
+class CrewLogger:
+    """
+    Enhanced logger with structured logging and multiple handlers.
+
+    The main logger class for cl that provides async-first structured
+    logging with support for multiple output handlers, correlation tracking,
+    and automatic buffering.
+
+    Args:
+        config: Configuration object (ConsoleLogConfig, DatadogLogConfig, etc.)
+        app_name: Name of the application for log identification
+
+    Attributes:
+        config: The logger configuration
+        app_name: Application name used in logs
+        handlers: List of active log handlers
+        buffer: Buffer for pending log entries
+        correlation_manager: Manager for distributed tracing
+
+    Example:
+        >>> import asyncio
+        >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+        >>>
+        >>> async def main():
+        ...     config = ConsoleLogConfig(level=LogLevel.INFO)
+        ...     logger = CrewLogger(config, "my_app")
+        ...
+        ...     await logger.info("Hello, world!")
+        ...     await logger.info("User logged in", user="alice@example.com")
+        ...     await logger.error("Something failed", extra={"code": 500})
+        ...
+        ...     await logger.close()
+        >>>
+        >>> asyncio.run(main())
+
+    Note:
+        - All logging methods are async and must be awaited
+        - Always call close() to flush buffered logs before shutdown
+        - Use start_request()/end_request() for request lifecycle tracking
+    """
+
+    def __init__(self, config: LogConfig, app_name: str):
+        """
+        Initialize the CrewLogger with configuration and app name.
+
+        Args:
+            config: A LogConfig instance (ConsoleLogConfig, DatadogLogConfig, etc.)
+                that defines the logging behavior and output destinations.
+            app_name: Name of the application, used as a prefix in log entries
+                for identification in multi-service environments.
+
+        Raises:
+            LogConfigError: If the configuration is invalid.
+
+        Example:
+            >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel
+            >>> config = ConsoleLogConfig(level=LogLevel.DEBUG, pretty_print=True)
+            >>> logger = CrewLogger(config, "my_service")
+
+        Note:
+            The logger attempts to start a background flush task if an event loop
+            is running. If not, the task starts on the first log call.
+        """
+        self.config = config
+        self.app_name = app_name
+        self.handlers: List[LogHandler] = []
+        self.buffer: List[LogEntry] = []
+        self.correlation_manager = correlation_manager
+        self.flush_task: Optional[Task[None]] = None
+        # Strong references to sync-method writes scheduled on a running loop.
+        # asyncio keeps only weak references to tasks, so without this a write
+        # can be garbage-collected before it runs.
+        self._pending_sync_tasks: Set[Task[Any]] = set()
+
+        # Validate configuration
+        config.validate_config()
+
+        # Initialize handlers based on config
+        self._setup_handlers()
+
+        # Try to start background flush task if event loop is available
+        try:
+            asyncio.get_running_loop()
+            self._start_flush_task()
+        except RuntimeError:
+            # No event loop, task will be started when first log is called
+            pass
+
+    def _setup_handlers(self) -> None:
+        """
+        Setup handlers based on configuration.
+
+        Initializes the appropriate log handlers (console, file, cloud) based
+        on the configuration provided to the logger. Never raises: a handler
+        that fails to construct (e.g. a FileHandler pointed at an unwritable
+        path, or a misconfigured cloud provider) is skipped with a warning on
+        stderr instead of raising out of __init__ and crashing the whole app.
+        A logging backend misconfiguration must never take the caller down.
+        """
+        # Get handler configurations from the config
+        handler_configs = self.config.get_handler_configs()
+
+        for handler_config in handler_configs:
+            handler_type = handler_config["type"]
+            config = handler_config["config"]
+            cloud_config = handler_config.get("cloud_config")
+
+            try:
+                if handler_type == "console":
+                    self.handlers.append(ConsoleHandler(config))
+                elif handler_type == "file":
+                    self.handlers.append(FileHandler(config))
+                elif handler_type == "cloud":
+                    if cloud_config:
+                        cloud_provider = cloud_config.get("cloud_provider")
+                        if cloud_provider == "datadog":
+                            self.handlers.append(DatadogHandler(config))
+                        elif cloud_provider == "aws":
+                            self.handlers.append(AWSCloudWatchHandler(config))
+                        elif cloud_provider == "gcp":
+                            self.handlers.append(GCPLoggingHandler(config))
+                        elif cloud_provider == "azure":
+                            self.handlers.append(AzureLogAnalyticsHandler(config))
+                        elif cloud_provider == "langsmith":
+                            self.handlers.append(LangSmithHandler(config))
+                        else:
+                            raise LogConfigError(
+                                f"Unknown cloud provider: {cloud_provider}"
+                            )
+                    else:
+                        raise LogConfigError("Cloud handler missing cloud_config")
+                else:
+                    raise LogConfigError(f"Unknown handler type: {handler_type}")
+            except Exception as e:  # noqa: BLE001
+                print(  # noqa: T201  # last resort: the logger itself failed
+                    f"[cl.logger] failed to initialize '{handler_type}' log "
+                    f"handler, continuing without it: {e}",
+                    file=sys.stderr,
+                )
+
+    def _start_flush_task(self) -> None:
+        """
+        Start the background flush task.
+
+        Creates an asyncio task that periodically flushes buffered log entries
+        to all handlers based on the configured flush_interval.
+        """
+        if self.flush_task is None:
+            self.flush_task = asyncio.create_task(self._periodic_flush())
+
+    def _build_error_payload(self, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:  # noqa: C901  # flat exception-shape branch table
+        """Build structured error payload from exc_info/error inputs."""
+        error_payload: Dict[str, Any] = {}
+        error_value = context.pop("error", None)
+        exception_value = context.pop("exception", None)
+        exc_info = context.pop("exc_info", None)
+
+        if isinstance(error_value, dict):
+            error_payload.update(error_value)
+        elif isinstance(error_value, BaseException):
+            error_payload["type"] = type(error_value).__name__
+            error_payload["message"] = str(error_value)
+        elif error_value is not None:
+            error_payload["message"] = str(error_value)
+
+        if isinstance(exception_value, BaseException):
+            error_payload.setdefault("type", type(exception_value).__name__)
+            error_payload.setdefault("message", str(exception_value))
+            if self.config.include_traceback:
+                error_payload["stack"] = "".join(
+                    traceback.format_exception(
+                        type(exception_value),
+                        exception_value,
+                        exception_value.__traceback__,
+                    )
+                )
+
+        if exc_info:
+            info_tuple = None
+            if exc_info is True:
+                info_tuple = sys.exc_info()
+            elif isinstance(exc_info, BaseException):
+                info_tuple = (type(exc_info), exc_info, exc_info.__traceback__)
+            elif isinstance(exc_info, tuple):
+                info_tuple = exc_info
+
+            if info_tuple and info_tuple[0] is not None:
+                error_payload.setdefault("type", info_tuple[0].__name__)
+                if info_tuple[1] is not None:
+                    error_payload.setdefault("message", str(info_tuple[1]))
+                if self.config.include_traceback:
+                    error_payload["stack"] = "".join(
+                        traceback.format_exception(*info_tuple)
+                    )
+
+        return error_payload or None
+
+    async def log(self, level: LogLevel, message: str, **context: Any) -> bool:
+        """
+        Log a message with structured context.
+
+        Creates a log entry with the specified level, message, and context,
+        then adds it to the buffer. The buffer is flushed when it reaches
+        the configured batch_size.
+
+        Args:
+            level: The log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
+            message: The log message text.
+            **context: Additional context for the log entry:
+                - logger (str): Custom logger name (default: "crew_logger.{app_name}")
+                - user (str): User identifier
+                - action (str): Action being performed
+                - entity (LogEntity): Entity being operated on
+                - status (str): Status of the operation (default: "info")
+                - duration_ms (int): Duration in milliseconds
+                - error (dict | Exception): Structured error details or exception instance
+                - exc_info (bool | Exception | tuple): Capture traceback details
+                - request_id (str): Optional request identifier override
+                - session_id (str): Optional session identifier override
+                - multi_tenant (MultiTenant): Multi-tenant context
+                - http_details (HTTPDetails): HTTP request/response details
+                - extra (dict): Additional metadata (also the destination for
+                  any unrecognized kwarg — see LogEntry.create())
+                - metadata (dict): Generic app-specific structured payload,
+                  distinct from extra
+                - color (str): Console output color
+                - app_name (str): Override for this entry's app_name; wins
+                  over the legacy ``logger`` context key
+
+        Returns:
+            bool: True if the log was successfully buffered.
+
+        Example:
+            >>> await logger.log(
+            ...     LogLevel.INFO,
+            ...     "User action completed",
+            ...     user="alice@example.com",
+            ...     action="update_profile",
+            ...     duration_ms=150,
+            ...     extra={"field": "email"}
+            ... )
+            True
+
+        Note:
+            Messages below the configured log level are silently ignored.
+        """
+
+        # Use the least-severe handler level as the floor so handlers
+        # configured to DEBUG are not starved by a higher global config.level.
+        min_handler_level = min(
+            (h.config.level for h in self.handlers),
+            key=lambda lv: list(LogLevel).index(lv),
+            default=self.config.level,
+        )
+        if not min_handler_level.should_log(level):
+            return True
+
+        # Normalize error details (exc_info / error / exception)
+        error_payload = self._build_error_payload(context)
+        if error_payload:
+            context["error"] = error_payload
+
+        correlation = context.get("correlation")
+        if self.config.correlation_enabled and correlation is None:
+            correlation = self.correlation_manager.get_or_create_correlation()
+
+        request_id = context.get("request_id")
+        session_id = context.get("session_id")
+        if self.config.correlation_enabled:
+            request_id = request_id or self.correlation_manager.request_id_var.get()
+            session_id = session_id or self.correlation_manager.session_id_var.get()
+
+        # Start flush task if not already started and event loop is available
+        if self.flush_task is None:
+            try:
+                asyncio.get_running_loop()
+                self._start_flush_task()
+            except RuntimeError:
+                pass
+
+        # Both app-name spellings are honoured, explicit `app_name=` winning
+        # over the legacy `logger=` override. Restored from the released 1.4.0
+        # behaviour: the refactor that introduced the keyword-by-keyword
+        # `LogEntry.create(...)` below derived the name from `logger=` alone,
+        # which silently dropped `app_name=` — a caller passing it got the
+        # default and no error. Verified against the deployed 1.4.0 in
+        # a downstream consumer, which pops both and prefers the explicit one.
+        app_name = (
+            context.get("app_name")
+            or context.get("logger")
+            or f"crew_logger.{self.app_name}"
+        )
+
+        # Keys the keyword-by-keyword call below consumes explicitly. Anything
+        # else a caller passed is UNRECOGNISED context and belongs in `extra` —
+        # `logger.info("processing", document_uid="doc-1")` must reach the entry.
+        #
+        # Restored after a regression. The retired
+        # `LogEntry.create(..., **context)` line carried this by splatting the
+        # whole dict; a later change deleted that line to fix a NameError and the explicit
+        # call below never replaced the forwarding. Two tests in
+        # test_schema_hardening.py caught it — `extra` silently lost every loose
+        # kwarg, and `metadata=` was dropped entirely, since the explicit call
+        # never named it. Callers log with kwargs like `document_uid=` throughout,
+        # so this would have emptied log context on the next deploy.
+        named_fields = {
+            "logger",
+            "app_name",
+            "user",
+            "action",
+            "level_name",
+            "entity",
+            "status",
+            "duration_ms",
+            "multi_tenant",
+            "http_details",
+            "extra",
+            "color",
+            "error",
+            "metadata",
+            "correlation",
+            "request_id",
+            "session_id",
+        }
+        passthrough = {k: v for k, v in context.items() if k not in named_fields}
+        merged_extra = {**(context.get("extra") or {}), **passthrough}
+
+        # Create log entry
+        entry = LogEntry.create(
+            level=level,
+            message=message,
+            app_name=app_name,
+            user=context.get("user"),
+            action=context.get("action"),
+            level_name=context.get("level_name"),
+            entity=context.get("entity"),
+            status=context.get("status", "info"),
+            duration_ms=context.get("duration_ms"),
+            request_id=request_id,
+            session_id=session_id,
+            correlation=correlation,
+            multi_tenant=context.get("multi_tenant"),
+            http_details=context.get("http_details"),
+            extra=merged_extra,
+            metadata=context.get("metadata"),
+            color=context.get("color"),
+            error=context.get("error"),
+        )
+
+        # Prevent unbounded growth if flushes fail
+        if len(self.buffer) >= self.config.max_buffer_size:
+            await self._flush_buffer()
+
+        # Add to buffer
+        self.buffer.append(entry)
+
+        # Flush if buffer is full
+        if len(self.buffer) >= self.config.batch_size:
+            await self._flush_buffer()
+
+        return True
+
+    async def flush(self) -> bool:
+        """
+        Flush buffered entries to all handlers.
+
+        Immediately writes all buffered log entries to configured handlers.
+        This is useful when you need to ensure logs are written before
+        an operation completes.
+
+        Returns:
+            bool: True if all handlers successfully flushed.
+
+        Example:
+            >>> await logger.info("Important message")
+            >>> await logger.flush()  # Ensure it's written immediately
+            True
+
+        Note:
+            Logs are also auto-flushed based on batch_size and flush_interval.
+            A per-handler write/flush failure is caught and reported to
+            stderr rather than propagated — a logging backend outage must
+            never take down the caller. Other handlers still get a chance to
+            receive the batch.
+        """
+        await self._await_pending_sync_writes()
+        return await self._flush_buffer()
+
+    async def _flush_buffer(self) -> bool:
+        """Write buffered entries to handlers without waiting on sync writes.
+
+        Internal threshold and periodic flushes use this: a scheduled sync write
+        that waited on its siblings from inside ``log()`` would deadlock.
+        """
+        if not self.buffer:
+            return True
+
+        entries_to_flush = self.buffer.copy()
+        self.buffer.clear()
+
+        success = True
+        for handler in self.handlers:
+            filtered = [
+                e for e in entries_to_flush if handler.config.level.should_log(e.level)
+            ]
+            try:
+                if filtered and not await handler.write(filtered):
+                    success = False
+                if not await handler.flush():
+                    success = False
+            except Exception as e:  # noqa: BLE001
+                print(  # noqa: T201  # last resort: the logger itself failed
+                    f"[cl.logger] log handler {type(handler).__name__} failed "
+                    f"during flush, continuing: {e}",
+                    file=sys.stderr,
+                )
+                success = False
+
+        return success
+
+    async def _await_pending_sync_writes(self) -> None:
+        """Wait for sync-method writes scheduled on this loop.
+
+        Skips the calling task itself (a scheduled write can trigger a flush when
+        the buffer fills) and tasks that belong to another loop. Failures are
+        reported by each task's own done callback, so they are not re-raised here.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        current = asyncio.current_task()
+        while True:
+            pending = [
+                t
+                for t in self._pending_sync_tasks
+                if t is not current and not t.done() and t.get_loop() is loop
+            ]
+            if not pending:
+                return
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def _periodic_flush(self) -> None:
+        """
+        Background task to periodically flush logs.
+
+        Runs continuously, flushing the buffer at intervals defined by
+        config.flush_interval seconds.
+        """
+        while True:
+            await asyncio.sleep(self.config.flush_interval)
+            await self._flush_buffer()
+
+    # Convenience methods for different log levels.
+    # See log() for the full set of ``context`` options; these just fix the level.
+    async def debug(self, message: str, **context: Any) -> bool:
+        """Log a DEBUG message (see :meth:`log` for ``context`` options).
+
+        Example:
+            >>> await logger.debug("Processing item", item_id="123")
+        """
+        return await self.log(LogLevel.DEBUG, message, **context)
+
+    async def info(self, message: str, **context: Any) -> bool:
+        """Log an INFO message (see :meth:`log` for ``context`` options).
+
+        Example:
+            >>> await logger.info("User logged in", user="alice@example.com")
+        """
+        return await self.log(LogLevel.INFO, message, **context)
+
+    async def warning(self, message: str, **context: Any) -> bool:
+        """Log a WARNING message (see :meth:`log` for ``context`` options).
+
+        Example:
+            >>> await logger.warning("Resource usage high", usage_percent=85)
+        """
+        return await self.log(LogLevel.WARNING, message, **context)
+
+    async def error(self, message: str, **context: Any) -> bool:
+        """Log an ERROR message (see :meth:`log` for ``context`` options).
+
+        Example:
+            >>> await logger.error("Database connection failed", error_code="E001")
+        """
+        return await self.log(LogLevel.ERROR, message, **context)
+
+    async def exception(self, message: str, **context: Any) -> bool:
+        """Log an ERROR message with exception context.
+
+        Pass ``exc_info=True`` (the default here) to capture the current traceback.
+
+        Example:
+            >>> try:
+            ...     raise ValueError("boom")
+            ... except Exception:
+            ...     await logger.exception("Failed to process request", exc_info=True)
+        """
+        context.setdefault("exc_info", True)
+        return await self.log(LogLevel.ERROR, message, **context)
+
+    async def critical(self, message: str, **context: Any) -> bool:
+        """Log a CRITICAL message (see :meth:`log` for ``context`` options).
+
+        Example:
+            >>> await logger.critical("Database unavailable", service="postgres")
+        """
+        return await self.log(LogLevel.CRITICAL, message, **context)
+
+    # Synchronous level methods. Use these only from sync code; async code keeps
+    # ``await logger.info(...)``. They share one bridge, ``_drive_emit``.
+    def log_sync(self, level: LogLevel, message: str, **context: Any) -> None:
+        """Synchronous :meth:`log`; returns ``None``.
+
+        With no running loop in this thread the write completes (and flushes)
+        before this returns. With a loop running it is scheduled without
+        blocking, and ``await logger.flush()`` / ``close()`` waits for it.
+        """
+        _drive_emit(self, lambda: self.log(level, message, **context))
+
+    def debug_sync(self, message: str, **context: Any) -> None:
+        """Synchronous :meth:`debug`."""
+        self.log_sync(LogLevel.DEBUG, message, **context)
+
+    def info_sync(self, message: str, **context: Any) -> None:
+        """Synchronous :meth:`info`."""
+        self.log_sync(LogLevel.INFO, message, **context)
+
+    def warning_sync(self, message: str, **context: Any) -> None:
+        """Synchronous :meth:`warning`."""
+        self.log_sync(LogLevel.WARNING, message, **context)
+
+    def error_sync(self, message: str, **context: Any) -> None:
+        """Synchronous :meth:`error`."""
+        self.log_sync(LogLevel.ERROR, message, **context)
+
+    def exception_sync(self, message: str, **context: Any) -> None:
+        """Synchronous :meth:`exception`: records the exception being handled."""
+        if context.get("exc_info", True) is True:
+            # Capture now: a scheduled write runs after the except block exits.
+            context["exc_info"] = sys.exc_info()
+        self.log_sync(LogLevel.ERROR, message, **context)
+
+    def critical_sync(self, message: str, **context: Any) -> None:
+        """Synchronous :meth:`critical`."""
+        self.log_sync(LogLevel.CRITICAL, message, **context)
+
+    def start_request(
+        self, parent_trace_id: Optional[str] = None, auth: Any = None
+    ) -> str:
+        """
+        Start a new request context for correlation tracking.
+
+        Creates a new trace/span context for distributed tracing. Call this
+        at the beginning of a request to track related log entries.
+
+        Args:
+            parent_trace_id: Parent trace ID from upstream service for
+                distributed tracing continuity.
+            auth: Authentication context (optional).
+
+        Returns:
+            str: The new request ID.
+
+        Example:
+            >>> request_id = logger.start_request()
+            >>> # ... handle request ...
+            >>> logger.end_request()
+        """
+        return self.correlation_manager.start_request(parent_trace_id, auth)
+
+    def end_request(self) -> None:
+        """
+        End the current request context.
+
+        Note:
+            This method is intentionally a no-op. Context variables are
+            automatically managed by the CorrelationManager and are reset
+            when start_request() is called again. This method exists for
+            API completeness and future extension.
+        """
+        # No action required: context variables are managed by CorrelationManager
+
+    async def close(self) -> None:
+        """
+        Clean up resources and close all handlers.
+
+        Cancels the background flush task, performs a final flush of any
+        buffered logs, and closes all handlers. Always call this before
+        shutting down the application.
+
+        Example:
+            >>> try:
+            ...     await logger.info("Application running")
+            ... finally:
+            ...     await logger.close()
+
+        Note:
+            Failing to call close() may result in lost log entries.
+        """
+        # Cancel flush task
+        if hasattr(self, "flush_task") and self.flush_task:
+            self.flush_task.cancel()
+            # Awaiting a task we just cancelled always raises CancelledError.
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.flush_task
+
+        # Final flush (also awaits pending scheduled sync writes)
+        await self.flush()
+
+        # Close handlers
+        for handler in self.handlers:
+            await handler.close()
+
+
+def _report_sync_write_failure(task: "Task[Any]") -> None:
+    """Done callback: surface a failed scheduled write on stderr, never swallow it."""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        print(  # noqa: T201  # last resort: the logger itself failed
+            f"[cl.logger] sync log write failed: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+
+
+def _drive_emit(logger: Any, make_coro: Callable[[], Any]) -> None:
+    """Drive an emit coroutine from a synchronous context. The one bridge.
+
+    If an event loop is already running in this thread (a sync function called
+    from async code) the emit is scheduled without blocking the caller. The task
+    is held in ``logger._pending_sync_tasks`` until done so it cannot be garbage
+    collected, and ``flush()``/``close()`` await it. A failure inside it is
+    reported to stderr.
+
+    Otherwise the emit runs to completion and flushes, so a standalone sync call
+    does not lose buffered entries when the temporary loop closes.
+    """
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+
+    if running_loop is not None:
+        pending = logger._pending_sync_tasks
+        task = running_loop.create_task(make_coro())
+        pending.add(task)
+        task.add_done_callback(pending.discard)
+        task.add_done_callback(_report_sync_write_failure)
+        return
+
+    async def _run_and_flush() -> None:
+        await make_coro()
+        flush = getattr(logger, "flush", None)
+        if flush is not None:
+            await flush()
+
+    asyncio.run(_run_and_flush())
+
+
+DEFAULT_LOG_PATH = os.getenv("CL_DEFAULT_LOG_PATH", "/logs/cl.log")
+
+
+def _build_default_config() -> MultiHandlerLogConfig:
+    console_config = ConsoleLogConfig(
+        level=LogLevel.INFO,
+        format="text",
+        pretty_print=False,
+    )
+    file_config = ConsoleLogConfig(
+        level=LogLevel.INFO,
+        output_mode="file",
+        destination=DEFAULT_LOG_PATH,
+        format="json",
+        pretty_print=False,
+    )
+
+    return MultiHandlerLogConfig(
+        handlers=[
+            HandlerConfig(type="console", config=console_config),
+            HandlerConfig(type="file", config=file_config),
+        ],
+        level=LogLevel.INFO,
+    )
+
+
+# Global logger instance
+_global_logger: Optional[CrewLogger] = None
+
+
+def get_logger(app_name: str = "crew_logger") -> CrewLogger:
+    """
+    Get or create the global logger instance.
+
+    Returns the existing global logger, or creates a new one with default
+    console + file configuration if none exists.
+
+    Args:
+        app_name: Application name for the logger (default: "crew_logger").
+            Only used when creating a new logger.
+
+    Returns:
+        CrewLogger: The global logger instance.
+
+    Example:
+        >>> from cl import get_logger
+        >>> logger = get_logger("my_app")
+        >>> await logger.info("Using global logger")
+
+    Note:
+        The default global logger writes to console (colored text) and to
+        ``DEFAULT_LOG_PATH`` (JSON). Override ``CL_DEFAULT_LOG_PATH``
+        to change the file destination, or use set_global_logger() with a
+        pre-configured CrewLogger instance.
+    """
+    global _global_logger
+    if _global_logger is None:
+        config = _build_default_config()
+        _global_logger = CrewLogger(config, app_name)
+
+    return _global_logger
+
+
+def set_global_logger(logger: CrewLogger) -> None:
+    """
+    Set the global logger instance.
+
+    Replaces the global logger with a custom configured instance.
+    Use this to customize the global logger behavior.
+
+    Args:
+        logger: A pre-configured CrewLogger instance.
+
+    Example:
+        >>> from cl import CrewLogger, ConsoleLogConfig, LogLevel, set_global_logger
+        >>> config = ConsoleLogConfig(level=LogLevel.DEBUG, pretty_print=True)
+        >>> custom_logger = CrewLogger(config, "my_app")
+        >>> set_global_logger(custom_logger)
+    """
+    global _global_logger
+    _global_logger = logger
