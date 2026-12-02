@@ -24,8 +24,8 @@ written as `[REDACTED]`. They need only crew-logger.
 | Sample | Shows | Run |
 |---|---|---|
 | [`print_to_console.py`](print_to_console.py) | Moving from `print()` to the real console handler, text and JSON formats | `python print_to_console.py` |
-| [`csv_handler.py`](csv_handler.py) | A custom handler: fixed header written once, correct quoting, `newline=""`, append, spreadsheet formula protection | `python csv_handler.py out.csv` |
-| [`api_handler.py`](api_handler.py) | The real `HttpLogHandler`: bearer token from `ACTIVITY_LOG_TOKEN`, batching, timeout, non-2xx as failure, bounded retry, never crashing the app | `python api_handler.py` |
+| [`csv_handler.py`](csv_handler.py) | A custom handler: fixed header written once, correct quoting, `newline=""`, append, spreadsheet formula protection, no field dropped (the rest go into an `extra` JSON column) | `python csv_handler.py out.csv` |
+| [`api_handler.py`](api_handler.py) | The real `HttpLogHandler`: bearer token from `ACTIVITY_LOG_TOKEN`, batching, timeout, non-2xx as failure, retry only for timeouts, connection errors, 429 and 5xx, one idempotency key per batch, never crashing the app | `python api_handler.py` |
 
 `api_handler.py` runs against a throwaway local server (`demo_activity_server.py`) unless you set
 `ACTIVITY_LOG_URL` and `ACTIVITY_LOG_TOKEN`. Its payload is `{"entries": [...]}` sent to a generic
