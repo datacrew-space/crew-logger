@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Changed: the name matcher, the walker and the JSON, form and URL handling now come from the shared
+  `crew-redact` package; `crew_logger.redaction` keeps only the `[REDACTED]` text, the default `Redactor`
+  and the module functions (`redact`, `redact_body`, `redact_url`, `is_sensitive_name`,
+  `register_sensitive_names`; `Redactor`, `CIRCULAR`, `MAX_DEPTH` and `WALK_ERRORS` are re-exported).
+  What is hidden is unchanged (checked against the previous code over the test suite and about 80000
+  generated cases: no difference). New dependency `crew-redact>=0.1.0,<1`; it is not published yet, so uv
+  reads it from Git, pinned to one commit in `[tool.uv.sources]`. Plain `pip` needs it installed first.
+- Fixed: redacting hostile JSON-like text (an unterminated or colon-less key full of escaped quotes) took time
+  that grew with the square of its length (about 11 seconds for 40 KB); it is now linear.
+
 - Breaking: the package is renamed. The distribution is `crew-logger` and the import is `crew_logger`
   (was `cl` for both). There is no `cl` shim; `cl` 1.x wheels are untouched. Also renamed:
   `CL_DEFAULT_LOG_PATH` is now `CREW_LOGGER_DEFAULT_LOG_PATH` (no fallback to the old name), the default log

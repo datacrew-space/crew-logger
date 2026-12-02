@@ -14,7 +14,8 @@ docs, in tests or in commit messages that you would not publish.
 - `handlers/`: `base.py` (`LogHandler`), `console.py`, `file.py`, `http.py`, `cloud/` (Datadog, LangSmith).
   The AWS, GCP and Azure handlers raise `NotImplementedError` when constructed.
 - `decorators.py`: `@log_call`. It writes one record when the call finishes.
-- `redaction.py`: name-based redaction, standard library only. `safe.py`: `safe_log_config`.
+- `redaction.py`: the crew-logger binding of the `crew-redact` package (matcher and walker live there): the
+  `[REDACTED]` text, one default `Redactor`, `register_sensitive_names` and the module functions. `safe.py`: `safe_log_config`.
 - `llm.py`, `llm_httpx.py`, `llm_asgi.py`: logging of OpenAI-compatible calls (`httpx` is an optional extra).
 - `ts/`: the TypeScript package `crew-logger-ts` (Node 22, npm). It is unpublished.
 - `docs/` is the only documentation home (index: `docs/README.md`). `examples/` holds runnable scripts.
@@ -36,6 +37,9 @@ docs, in tests or in commit messages that you would not publish.
 - The defaults cannot be turned off; callers only add names (`register_sensitive_names`).
 - Redaction never mutates its input, is bounded in depth, is cycle safe, and keeps the log event when reading
   a value raises an ordinary error.
+- Do not copy matcher code back into `crew_logger`: fix it in `crew-redact`. The dependency is pinned to a git
+  commit in `[tool.uv.sources]` until `crew-redact` is published (reason and lifting condition are in
+  `pyproject.toml`); bump the pin and `uv.lock` together.
 - Behaviour changes to the name list need a `CHANGELOG.md` entry and a `SECURITY.md` update.
 - Tests build fake credentials; never paste a real or realistic-looking token.
 

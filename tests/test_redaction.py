@@ -3,7 +3,6 @@
 import dataclasses
 import json
 from collections import OrderedDict
-from pathlib import Path
 from typing import Any, ClassVar, Dict
 
 import pytest
@@ -486,22 +485,13 @@ def test_redactor_instances_keep_their_own_extra_names() -> None:
     assert b.redact({"cardNumber": "4"}) == {"cardNumber": "4"}
 
 
-def test_the_module_is_standard_library_only() -> None:
-    import ast
-    import sys
+def test_the_matcher_comes_from_crew_redact() -> None:
+    import crew_redact
 
-    tree = ast.parse(Path(redaction.__file__).read_text(encoding="utf-8"))
-    roots = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            roots.update(a.name.split(".")[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, "relative import"
-            roots.add((node.module or "").split(".")[0])
-    stdlib = getattr(sys, "stdlib_module_names", None)
-    assert "crew_logger" not in roots
-    if stdlib is not None:
-        assert roots <= set(stdlib), roots - set(stdlib)
+    assert redaction.Redactor is crew_redact.Redactor
+    assert redaction.WALK_ERRORS is crew_redact.WALK_ERRORS
+    assert not hasattr(redaction, "_JSON_PAIR")
+    assert not hasattr(redaction, "matches_default_names")
 
 
 # --- walker gaps found in review ---------------------------------------------------------

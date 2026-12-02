@@ -21,7 +21,8 @@ classifiers = [
 dependencies = [
     "pydantic",
     "typing-extensions",
-    "requests"
+    "requests",
+    "crew-redact>=0.1.0,<1",
 ]
 
 [project.optional-dependencies]
@@ -62,6 +63,13 @@ Repository = "https://github.com/datacrew-space/crew-logger"
 Issues = "https://github.com/datacrew-space/crew-logger/issues"
 
 # Lint and format rules live in ruff.toml (it extends the shared ruff-base.toml).
+
+# crew-redact is not published to an index yet, so uv resolves it from git, pinned to one full commit.
+# Why: the shared redaction package has no release. This table is read by uv only; the published wheel
+# declares the plain `crew-redact>=0.1.0,<1` requirement above, so an installer reads it from an index.
+# Lift when: crew-redact is published to an index. Then delete this table and refresh uv.lock.
+[tool.uv.sources]
+crew-redact = { git = "https://github.com/datacrew-space/crew-redact", rev = "7e9b1cfdcaa59645bb9a0e28bb550fdd85a7e535" }  # pragma: allowlist secret (a public-style commit id, not a secret)
 
 [tool.mypy]
 python_version = "3.13"

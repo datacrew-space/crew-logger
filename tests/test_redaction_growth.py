@@ -13,7 +13,9 @@ HOSTILE: Dict[str, Callable[[int], str]] = {
     # One string that never closes, full of escaped quotes: every escaped quote used to restart a scan
     # of the whole rest of the text.
     "escaped_quotes_unclosed": lambda n: '{"' + (BACKSLASH + '"') * (n // 2),
-    "escaped_quotes_key_without_colon": lambda n: '{"' + (BACKSLASH + '"') * (n // 2) + '"',
+    "escaped_quotes_key_without_colon": lambda n: (
+        '{"' + (BACKSLASH + '"') * (n // 2) + '"'
+    ),
 }
 
 SIZE = 40_000

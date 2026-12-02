@@ -42,7 +42,7 @@ crew_logger/
 ├── logger.py                    # Main CrewLogger class
 ├── decorators.py                # @log_call decorator
 ├── utils.py                     # Utility functions
-├── redaction.py                 # Hides secrets by name (standard library only)
+├── redaction.py                 # Binds crew-redact: [REDACTED] text, one default Redactor, the module functions
 ├── safe.py                      # safe_log_config: a decorator config that records no payloads
 ├── color_utils.py              # Console colours
 ├── llm.py                       # OpenAI-compatible call logging (LLMCall)

@@ -41,6 +41,11 @@ pip install "crew-logger @ git+https://github.com/datacrew-space/crew-logger"
 pip install "crew-logger[llm] @ git+https://github.com/datacrew-space/crew-logger"
 ```
 
+crew-logger depends on `crew-redact` (the shared secret-hiding package), which is not published to an
+index yet either. `uv sync` and `uv pip install .` read it from Git through `[tool.uv.sources]` in
+`pyproject.toml`; plain `pip` does not read that table, so with `pip` install `crew-redact` from its Git
+repository first (it is private today and needs Git credentials), then install crew-logger.
+
 Check that it worked:
 
 ```bash

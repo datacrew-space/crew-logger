@@ -5,8 +5,8 @@ or ships data can leak information.
 
 ## What is redacted
 
-Since 1.7.0 crew-logger hides values by the NAME they are stored under, in one shared module
-(`crew_logger.redaction`). Matching ignores case, `_`, `-`, spaces and camelCase, so `api_key`, `X-API-Key` and
+Since 1.7.0 crew-logger hides values by the NAME they are stored under, through the shared `crew-redact`
+package (bound in `crew_logger.redaction`). Matching ignores case, `_`, `-`, spaces and camelCase, so `api_key`, `X-API-Key` and
 `openaiApiKey` all match. It covers API keys, tokens (access, refresh, id, auth, bearer, session),
 secrets, passwords, authorization and cookie headers, private keys, credentials, connection strings,
 webhook URLs and signing keys. Counters such as `total_tokens` and names such as `key`, `session_id` and

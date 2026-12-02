@@ -440,6 +440,7 @@ name = "crew-logger"
 version = "1.7.0"
 source = { editable = "." }
 dependencies = [
+    { name = "crew-redact" },
     { name = "pydantic" },
     { name = "requests" },
     { name = "typing-extensions" },
@@ -490,6 +491,7 @@ dev = [
 requires-dist = [
     { name = "bandit", marker = "extra == 'dev'" },
     { name = "crew-logger", extras = ["dev", "datadog", "langsmith", "llm"], marker = "extra == 'all'" },
+    { name = "crew-redact", git = "https://github.com/datacrew-space/crew-redact?rev=7e9b1cfdcaa59645bb9a0e28bb550fdd85a7e535" },
     { name = "datadog-api-client", marker = "extra == 'datadog'", specifier = ">=2.0.0" },
     { name = "httpx", marker = "extra == 'llm'", specifier = ">=0.24" },
     { name = "jupyter", marker = "extra == 'dev'" },
@@ -512,6 +514,11 @@ dev = [
     { name = "pytest" },
     { name = "ruff", specifier = "==0.17.6" },
 ]
+
+[[package]]
+name = "crew-redact"
+version = "0.1.0"
+source = { git = "https://github.com/datacrew-space/crew-redact?rev=7e9b1cfdcaa59645bb9a0e28bb550fdd85a7e535#7e9b1cfdcaa59645bb9a0e28bb550fdd85a7e535" }
 
 [[package]]
 name = "datadog-api-client"
