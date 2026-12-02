@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,6 +9,7 @@ description = "A flexible logging library with support for cloud providers, mult
 readme = "README.md"
 requires-python = ">=3.8.1"
 license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["logging", "datadog", "cloud", "observability", "structured-logging"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
