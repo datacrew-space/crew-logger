@@ -33,9 +33,9 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Dict, List
 
-from cl import CrewLogger, LogConfig, LogEntry, LogLevel, MultiHandlerLogConfig
-from cl.client.exceptions import LogWriteError
-from cl.handlers.base import LogHandler
+from crew_logger import CrewLogger, LogConfig, LogEntry, LogLevel, MultiHandlerLogConfig
+from crew_logger.client.exceptions import LogWriteError
+from crew_logger.handlers.base import LogHandler
 
 # A made-up value. Never put a real key in an example.
 FAKE_API_KEY = "demo-key-not-real-123"  # pragma: allowlist secret

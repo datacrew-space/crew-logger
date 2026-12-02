@@ -13,7 +13,7 @@ a queryable record, with secrets kept out of it by default, and one way to send 
 than one place.
 
 **What it is not:** a drop-in replacement for the standard `logging` module (there is no `logging`
-bridge), and not a log server. The package name and the import name are both `cl`.
+bridge), and not a log server. The distribution name is `crew-logger` and the import name is `crew_logger`.
 
 | | |
 |---|---|
@@ -24,8 +24,8 @@ bridge), and not a log server. The package name and the import name are both `cl
 
 ## Install
 
-crew-logger is **not published to PyPI**. The name `cl` on PyPI is an unrelated project, so
-`pip install cl` installs the wrong thing. Install from source:
+crew-logger is **not published to PyPI**: install it from source, or from Git with the `crew-logger`
+distribution name. The old distribution name `cl` is gone (see [Migrating from 1.x](#migrating-from-1x)).
 
 ```bash
 # From a clone of this repository:
@@ -37,22 +37,25 @@ pip install ".[datadog]"      # optional: Datadog handler
 pip install ".[langsmith]"    # optional: LangSmith handler
 
 # Or straight from Git, if your Git credentials can read the repository:
-pip install "cl @ git+https://github.com/datacrew-space/crew-logger"
-pip install "cl[llm] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[llm] @ git+https://github.com/datacrew-space/crew-logger"
 ```
 
 Check that it worked:
 
 ```bash
-python -c "import cl; print(cl.__version__)"
+python -c "import crew_logger; print(crew_logger.__version__)"
 ```
+
+Samples here import names from `crew_logger` directly. If you prefer a short alias, `import crew_logger as cl`
+is your own choice in your own code; the package does not ship a `cl` module.
 
 ## Quick start (60 seconds)
 
 ```python
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
 
 
 async def main():
@@ -115,8 +118,8 @@ Anything that can take a batch of entries is a handler. This one prints a line p
 import asyncio
 from typing import List
 
-from cl import ConsoleLogConfig, CrewLogger, LogEntry, MultiHandlerLogConfig
-from cl.handlers.base import LogHandler
+from crew_logger import ConsoleLogConfig, CrewLogger, LogEntry, MultiHandlerLogConfig
+from crew_logger.handlers.base import LogHandler
 
 
 class OneLineHandler(LogHandler):
@@ -156,7 +159,7 @@ exception if one was raised (the exception is re-raised). It works on sync and a
 ```python
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call, set_global_logger
+from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel, log_call, set_global_logger
 
 logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "my_app")
 set_global_logger(logger)  # the decorator logs to the global logger unless given one
@@ -180,10 +183,28 @@ asyncio.run(main())
   numbers appear as their type name (`<dict>`).
 - Pass `logger=...` to use a specific logger, or `logger_getter=...` to look one up at call time.
 - Without `set_global_logger`, `get_logger()` creates a default logger that writes to the console and to
-  `/logs/cl.log` (change the path with the `CL_DEFAULT_LOG_PATH` environment variable). If that file
+  `/logs/crew_logger.log` (change the path with the `CREW_LOGGER_DEFAULT_LOG_PATH` environment variable). If that file
   cannot be created, the file output is skipped with a warning.
-- For routes that handle prompts, bodies or signed URLs, pass `config=safe_log_config()` (from `cl`):
+- For routes that handle prompts, bodies or signed URLs, pass `config=safe_log_config()` (from `crew_logger`):
   it records only the method, a URL with the query removed, and the status code.
+
+## Migrating from 1.x
+
+crew-logger 2.0.0 renames the package. Nothing else about the API changes in this release.
+
+| | 1.x | 2.0.0 |
+|---|---|---|
+| Install | `pip install "cl @ git+..."` | `pip install "crew-logger @ git+..."` (extras: `crew-logger[llm]`, ...) |
+| Import | `import cl`, `from cl import ...` | `import crew_logger`, `from crew_logger import ...` |
+| Submodules | `cl.handlers.base`, `cl.redaction`, ... | `crew_logger.handlers.base`, `crew_logger.redaction`, ... |
+| Default log path variable | `CL_DEFAULT_LOG_PATH` | `CREW_LOGGER_DEFAULT_LOG_PATH` (the old name is ignored) |
+| Default log file | `/logs/cl.log` | `/logs/crew_logger.log` |
+| LangSmith defaults | project `cl`, tag `cl` | project `crew-logger`, tag `crew-logger` |
+| mypy override | `module = "cl.*"` | `module = "crew_logger.*"` |
+
+There is no `cl` compatibility package and no shim: `import cl` fails once you install 2.0.0. The old `cl`
+1.x wheels stay where they are, so pin them until you migrate. Uninstall `cl` before installing
+`crew-logger` so the old package does not linger in the environment.
 
 ## Secret hiding, and its limits
 
@@ -196,7 +217,7 @@ such as `key`, `session_id` and `author` are kept.
 ```python
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, register_sensitive_names
+from crew_logger import ConsoleLogConfig, CrewLogger, register_sensitive_names
 
 
 async def main():
@@ -232,7 +253,7 @@ What it does **not** do (the full list is in [SECURITY.md](SECURITY.md)):
 Build a config object, then pass it to `CrewLogger(config, "app_name")`.
 
 ```python
-from cl import ConsoleLogConfig, LogLevel, create_console_file_config
+from crew_logger import ConsoleLogConfig, LogLevel, create_console_file_config
 
 console_only = ConsoleLogConfig(
     level=LogLevel.INFO,        # DEBUG, INFO, WARNING, ERROR, CRITICAL
@@ -269,7 +290,7 @@ status. It never reads message text, tool arguments, headers or API keys.
 ```python
 import asyncio
 
-from cl import ConsoleLogConfig, CrewLogger, LLMCall
+from crew_logger import ConsoleLogConfig, CrewLogger, LLMCall
 
 
 async def main():
@@ -287,10 +308,10 @@ asyncio.run(main())
 ```
 
 The record lives under `metadata["llm"]`. For code that makes or serves LLM requests there are two
-drop-ins with no call-site changes: `cl.llm_httpx.LLMLoggingTransport` (and an async variant) for
-`httpx` and the `openai` SDK, and `cl.llm_asgi.LLMLoggingMiddleware` for any ASGI app. The httpx
+drop-ins with no call-site changes: `crew_logger.llm_httpx.LLMLoggingTransport` (and an async variant) for
+`httpx` and the `openai` SDK, and `crew_logger.llm_asgi.LLMLoggingMiddleware` for any ASGI app. The httpx
 transport needs the `llm` extra. Streaming responses are handled. Details are in the module docstrings
-of `cl.llm`, `cl.llm_httpx` and `cl.llm_asgi`.
+of `crew_logger.llm`, `crew_logger.llm_httpx` and `crew_logger.llm_asgi`.
 
 ## TypeScript package
 

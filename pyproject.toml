@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cl"
+name = "crew-logger"
 version = "1.7.0"
 description = "A flexible logging library with support for cloud providers, multi-tenancy, and structured logging"
 readme = "README.md"
@@ -45,7 +45,7 @@ llm = [
     "httpx>=0.24",
 ]
 all = [
-    "cl[dev,datadog,langsmith,llm]",
+    "crew-logger[dev,datadog,langsmith,llm]",
 ]
 
 [dependency-groups]
@@ -71,7 +71,7 @@ disallow_untyped_defs = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = "cl.*"
+module = "crew_logger.*"
 ignore_missing_imports = true
 
 [tool.setuptools]
@@ -79,4 +79,4 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["cl*"]
+include = ["crew_logger*"]

@@ -1,7 +1,7 @@
 """LogEntry HTTP details serialization (sensitive header filtering)."""
 
-from cl.client.enums import LogLevel
-from cl.client.models import HTTPDetails, LogEntry
+from crew_logger.client.enums import LogLevel
+from crew_logger.client.models import HTTPDetails, LogEntry
 
 
 def test_log_entry_to_dict_omits_sensitive_headers_from_http_details() -> None:

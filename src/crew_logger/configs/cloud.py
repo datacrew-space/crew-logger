@@ -158,7 +158,7 @@ class AzureLogAnalyticsConfig(LogConfig):
 
 @dataclass
 class LangSmithLogConfig(LogConfig):
-    """Configuration for streaming cl output to LangSmith.
+    """Configuration for streaming crew-logger output to LangSmith.
 
     All parameters accept explicit values or fall back to the standard LangChain /
     LangSmith environment variables so existing agent deployments can opt-in
@@ -168,7 +168,7 @@ class LangSmithLogConfig(LogConfig):
         api_key: LangSmith API key (`LANGCHAIN_API_KEY` or `LANGSMITH_API_KEY`).
         api_url: LangSmith API endpoint (`LANGCHAIN_ENDPOINT` / `LANGSMITH_ENDPOINT`).
         project_name: Target LangSmith project (`LANGCHAIN_PROJECT`, default
-            `cl`).
+            `crew_logger`).
         tenant_id: Optional tenant identifier (`LANGCHAIN_TENANT_ID`).
         run_type: Logical run type shown in LangSmith UI (`LANGCHAIN_RUN_TYPE`,
             default `"tool"`).
@@ -192,7 +192,7 @@ class LangSmithLogConfig(LogConfig):
         )
     )
     project_name: str = field(
-        default_factory=lambda: os.getenv("LANGCHAIN_PROJECT") or "cl"
+        default_factory=lambda: os.getenv("LANGCHAIN_PROJECT") or "crew-logger"
     )
     tenant_id: Optional[str] = field(
         default_factory=lambda: os.getenv("LANGCHAIN_TENANT_ID")
@@ -201,7 +201,7 @@ class LangSmithLogConfig(LogConfig):
         default_factory=lambda: os.getenv("LANGCHAIN_RUN_TYPE") or "tool"
     )
     tags: List[str] = field(
-        default_factory=lambda: _split_env_list("LANGCHAIN_TAGS", ["cl"])
+        default_factory=lambda: _split_env_list("LANGCHAIN_TAGS", ["crew-logger"])
     )
     max_retries: int = 3
     retry_backoff_seconds: float = 1.0

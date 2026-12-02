@@ -1,4 +1,4 @@
-"""Name-based redaction: the matcher and the recursive walker in ``cl.redaction``."""
+"""Name-based redaction: the matcher and the recursive walker in ``crew_logger.redaction``."""
 
 import dataclasses
 import json
@@ -8,8 +8,8 @@ from typing import Any, ClassVar, Dict
 
 import pytest
 
-from cl import redaction
-from cl.redaction import (
+from crew_logger import redaction
+from crew_logger.redaction import (
     REDACTED,
     Redactor,
     is_sensitive_name,
@@ -499,7 +499,7 @@ def test_the_module_is_standard_library_only() -> None:
             assert node.level == 0, "relative import"
             roots.add((node.module or "").split(".")[0])
     stdlib = getattr(sys, "stdlib_module_names", None)
-    assert "cl" not in roots
+    assert "crew_logger" not in roots
     if stdlib is not None:
         assert roots <= set(stdlib), roots - set(stdlib)
 

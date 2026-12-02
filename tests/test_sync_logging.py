@@ -9,18 +9,18 @@ import gc
 
 import pytest
 
-from cl import get_logger
-from cl.logger import CrewLogger
+from crew_logger import get_logger
+from crew_logger.logger import CrewLogger
 
 
 @pytest.fixture
 def log_path(tmp_path):
-    return tmp_path / "cl-sync.log"
+    return tmp_path / "crew_logger-sync.log"
 
 
 @pytest.fixture
 def logger(log_path, monkeypatch):
-    import cl.logger as logger_module
+    import crew_logger.logger as logger_module
 
     # DEFAULT_LOG_PATH is read from the environment at import time, so patch the
     # module attribute, not the environment.
@@ -48,7 +48,7 @@ def test_every_level_method_writes(logger: CrewLogger, log_path, method):
 
 
 def test_log_sync_takes_a_level(logger: CrewLogger, log_path):
-    from cl import LogLevel
+    from crew_logger import LogLevel
 
     logger.log_sync(LogLevel.ERROR, "via-log-sync")
     assert "via-log-sync" in _text(log_path)
@@ -114,9 +114,9 @@ def test_an_exception_in_a_scheduled_write_is_reported(logger: CrewLogger, capsy
 def test_no_asyncio_get_event_loop_in_the_package():
     import pathlib
 
-    import cl
+    import crew_logger
 
-    root = pathlib.Path(cl.__file__).parent
+    root = pathlib.Path(crew_logger.__file__).parent
     offenders = [
         str(p) for p in root.rglob("*.py") if "get_event_loop()" in p.read_text()
     ]
@@ -124,7 +124,7 @@ def test_no_asyncio_get_event_loop_in_the_package():
 
 
 def test_decorator_sync_path_uses_the_logger_bridge(logger: CrewLogger, log_path):
-    from cl import log_call
+    from crew_logger import log_call
 
     @log_call(action_name="sync_probe", logger=logger)
     def work() -> int:
@@ -137,8 +137,8 @@ def test_decorator_sync_path_uses_the_logger_bridge(logger: CrewLogger, log_path
 
     asyncio.run(run())
     assert "sync_probe completed" in _text(log_path)
-    import cl.decorators as decorators
-    import cl.logger as logger_module
+    import crew_logger.decorators as decorators
+    import crew_logger.logger as logger_module
 
     # One bridge: the decorator uses the logger module's, not a copy.
     assert decorators._drive_emit is logger_module._drive_emit

@@ -1,10 +1,10 @@
-"""ASGI middleware that logs OpenAI-compatible calls with :class:`cl.llm.LLMCall`.
+"""ASGI middleware that logs OpenAI-compatible calls with :class:`crew_logger.llm.LLMCall`.
 
 Wrap an ASGI app (FastAPI, Starlette, any ASGI framework) and every chat,
 completions, embeddings, responses and messages POST it serves produces one safe
-record, with no per-route code. Pure ASGI, no framework import: ``cl`` gains no
+record, with no per-route code. Pure ASGI, no framework import: ``crew_logger`` gains no
 dependency. Request and response bytes are only ever inspected for whitelisted
-scalars (see :mod:`cl.llm`); the response reaches the client unchanged.
+scalars (see :mod:`crew_logger.llm`); the response reaches the client unchanged.
 
 The in-flight call is stored in ``scope["state"]["llm_call"]`` (Starlette's
 ``request.state.llm_call``); :func:`get_llm_call` fetches it so routing code can

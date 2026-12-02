@@ -24,8 +24,8 @@ import asyncio
 
 import pytest
 
-from cl import get_logger
-from cl.logger import CrewLogger
+from crew_logger import get_logger
+from crew_logger.logger import CrewLogger
 
 
 @pytest.fixture
@@ -36,8 +36,10 @@ def logger(tmp_path, monkeypatch):
     independent of test ordering — a leaked instance from another module would
     otherwise silently decide which config is under test.
     """
-    monkeypatch.setenv("CL_DEFAULT_LOG_PATH", str(tmp_path / "cl-test.log"))
-    import cl.logger as logger_module
+    monkeypatch.setenv(
+        "CREW_LOGGER_DEFAULT_LOG_PATH", str(tmp_path / "crew_logger-test.log")
+    )
+    import crew_logger.logger as logger_module
 
     monkeypatch.setattr(logger_module, "_global_logger", None)
     return get_logger("test_async_log_path")

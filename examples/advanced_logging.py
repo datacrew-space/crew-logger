@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Advanced Logging Example for cl
+Advanced Logging Example for crew-logger
 
-This script demonstrates advanced cl features:
+This script demonstrates advanced crew-logger features:
 - Multi-handler configuration (console + file)
 - HTTP details logging
 - Correlation tracking for distributed tracing
@@ -18,7 +18,7 @@ import asyncio
 import os
 import tempfile
 
-from cl import (
+from crew_logger import (
     CrewLogger,
     HTTPDetails,
     LogEntity,
@@ -77,7 +77,7 @@ async def process_payment(
 
 
 async def main() -> None:
-    """Demonstrate advanced cl features."""
+    """Demonstrate advanced crew-logger features."""
 
     print("=" * 60)
     print("CrewLogger - Advanced Logging Example")

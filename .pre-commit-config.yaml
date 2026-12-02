@@ -83,7 +83,7 @@ repos:
         args: [--bare-refs]
       - id: docs-python-imports
         files: '\.md$'
-        args: [--package, cl, --path, src]
+        args: [--package, crew_logger, --path, src]
   # Conventional Commits for every commit message (runs at the commit-msg stage). The types are the
   # default of the shared pr-title.yml check, so a commit and a PR title accept the same set.
   - repo: https://github.com/compilerla/conventional-pre-commit

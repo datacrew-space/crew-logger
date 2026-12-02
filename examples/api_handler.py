@@ -50,7 +50,7 @@ from urllib.request import (
 
 from demo_activity_server import DemoActivityServer
 
-from cl import (
+from crew_logger import (
     CrewLogger,
     HttpLogConfig,
     HttpLogHandler,

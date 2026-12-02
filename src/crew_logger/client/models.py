@@ -54,7 +54,7 @@ _RECOGNIZED_KWARGS = frozenset(
 
 
 # Headers that are dropped from the serialized record entirely (everything else is still
-# checked by name, see cl.redaction).
+# checked by name, see crew_logger.redaction).
 _DROPPED_HEADER_NAMES = frozenset(
     {
         "authorization",

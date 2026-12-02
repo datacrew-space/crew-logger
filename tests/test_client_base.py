@@ -2,8 +2,8 @@ import asyncio
 import os
 import tempfile
 
-import cl.logger as logger_module
-from cl import (
+import crew_logger.logger as logger_module
+from crew_logger import (
     ConsoleLogConfig,
     CrewLogger,
     LogLevel,
@@ -21,7 +21,7 @@ def close_logger(logger: CrewLogger) -> None:
 def test_get_logger_creates_default_console_logger():
     logger_module._global_logger = None
     with tempfile.TemporaryDirectory() as tmp_dir:
-        logger_module.DEFAULT_LOG_PATH = os.path.join(tmp_dir, "cl.log")
+        logger_module.DEFAULT_LOG_PATH = os.path.join(tmp_dir, "crew_logger.log")
         logger = get_logger("test_app")
 
         assert isinstance(logger, CrewLogger)

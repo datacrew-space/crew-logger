@@ -7,14 +7,14 @@
   "bootstrap-sha": "0ab2ba29d8cc986b7853a9075141477f6b6aa3bf",
   "packages": {
     ".": {
-      "package-name": "cl",
+      "package-name": "crew-logger",
       "changelog-path": "CHANGELOG.md",
       "exclude-paths": ["ts"],
       "extra-files": [
         {
           "type": "toml",
           "path": "uv.lock",
-          "jsonpath": "$.package[?(@.name.value=='cl')].version"
+          "jsonpath": "$.package[?(@.name.value=='crew-logger')].version"
         }
       ]
     }

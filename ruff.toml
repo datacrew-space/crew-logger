@@ -32,15 +32,15 @@ split-on-trailing-comma = true
 # T201 (print): the console handler writes log lines to stdout; that is its whole purpose. The
 # `print` in its error path (console.py:88) reports a failed console write before re-raising.
 # Lift when: the error-path print is replaced by a stderr write or a raised error with context.
-"src/cl/handlers/console.py" = ["T201"]
+"src/crew_logger/handlers/console.py" = ["T201"]
 # ASYNC230 (blocking `open` in an async function): the file handler appends with the built-in
 # `open` inside `async def write`. Changing it to a thread or aiofiles changes ordering and timing,
 # which a cleanup PR must test. Lift when: the write is moved off the event loop.
-"src/cl/handlers/file.py" = ["ASYNC230"]
+"src/crew_logger/handlers/file.py" = ["ASYNC230"]
 # TID251 (stdlib `logging`): the ASGI middleware reports a failed log write through a module-level
 # stdlib logger so a logging failure never breaks the request being relayed. A logger that logs
 # through itself would recurse. Lift when: that last-resort report goes through a non-recursive sink.
-"src/cl/llm_asgi.py" = ["TID251"]
+"src/crew_logger/llm_asgi.py" = ["TID251"]
 # Example scripts print on purpose (T201), pass credentials they never use to show that logs hide them
 # (ARG001), and open files in async demos (ASYNC230, ASYNC240).
 # Lift when: the examples stop printing and the async file demos use a thread.
