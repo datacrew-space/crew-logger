@@ -151,7 +151,7 @@ async def main(path: str) -> None:
     # Commas, quotes and a line break stay inside one cell.
     await logger.warning('customer wrote: "call me, please"\nthanks', action="note")
     # Text that starts with = + - @ is stored as text, not as a formula.
-    await logger.info("=HYPERLINK(\"http://example.com\",\"click\")", action="note")
+    await logger.info('=HYPERLINK("http://example.com","click")', action="note")
     await logger.info("-2 items left", action="stock")
     # The key is hidden by name before it reaches the file.
     await logger.info("calling payments", action="charge", api_key=FAKE_API_KEY)

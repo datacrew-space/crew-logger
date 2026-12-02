@@ -1,3 +1,6 @@
 # Store text with LF endings in the index and the working tree, on every OS. Checked by the
 # gitattributes-lf hook (docs/docs-hooks.md).
 * text=auto eol=lf
+
+# The detect-secrets baseline is rewritten by a tool; keep it LF so it never shows a diff on Windows.
+.secrets.baseline text eol=lf

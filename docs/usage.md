@@ -4,54 +4,16 @@ A comprehensive guide to using the cl library for structured logging with suppor
 
 ## Table of Contents
 
-- [Installation](#installation)
-- [Quick Start](#quick-start)
 - [Basic Logging](#basic-logging)
-- [Configuration Options](#configuration-options)
+- [Configuration](#configuration)
 - [Using Decorators](#using-decorators)
 - [Correlation and Tracing](#correlation-and-tracing)
-- [Multi-Handler Setup](#multi-handler-setup)
-- [Cloud Integrations](#cloud-integrations)
 - [Common Patterns](#common-patterns)
 
-## Installation
-
-```bash
-pip install "git+https://github.com/datacrew-space/crew-logger"
-
-# With Datadog support
-pip install "cl[datadog] @ git+https://github.com/datacrew-space/crew-logger"
-
-# With LangSmith support
-pip install "cl[langsmith] @ git+https://github.com/datacrew-space/crew-logger"
-
-# With all extras
-pip install "cl[all] @ git+https://github.com/datacrew-space/crew-logger"
-```
-
-## Quick Start
-
-```python
-import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
-
-async def main():
-    # Create a simple console logger
-    config = ConsoleLogConfig(level=LogLevel.INFO)
-    logger = CrewLogger(config, app_name="my_app")
-
-    # Log messages at different levels
-    await logger.info("Application started")
-    await logger.warning("This is a warning")
-    await logger.error("Something went wrong")
-
-    # Always close the logger when done
-    await logger.close()
-
-asyncio.run(main())
-```
-
 ## Basic Logging
+
+Install and first steps are in [Getting Started](./getting-started.md) and the [README](../README.md#install).
+
 
 ### Creating a Logger
 
@@ -134,101 +96,10 @@ await logger.info(
 )
 ```
 
-## Configuration Options
+## Configuration
 
-### ConsoleLogConfig
-
-```python
-from cl import ConsoleLogConfig, LogLevel
-
-config = ConsoleLogConfig(
-    level=LogLevel.INFO,           # Minimum log level
-    format="json",                 # Output format: "json" or "text"
-    pretty_print=False,            # Pretty print JSON output
-    batch_size=100,                # Logs to buffer before flush
-    flush_interval=30,             # Seconds between auto-flushes
-    correlation_enabled=True,      # Enable correlation tracking
-    include_traceback=True         # Include stack traces for errors
-)
-```
-
-### MultiHandlerLogConfig
-
-```python
-from cl import ConsoleLogConfig, LogLevel, MultiHandlerLogConfig
-from cl.configs import HandlerConfig
-
-datadog_config = DatadogLogConfig(
-    api_key="your-key",
-    service="my-service",
-    env="production",
-    level=LogLevel.INFO,
-)
-
-config = MultiHandlerLogConfig(
-    level=LogLevel.INFO,
-    handlers=[
-        HandlerConfig(
-            type="console",
-            config=ConsoleLogConfig(level=LogLevel.INFO, format="text", pretty_print=True),
-        ),
-        HandlerConfig(
-            type="file",
-            config=ConsoleLogConfig(
-                level=LogLevel.INFO,
-                output_mode="file",
-                destination="logs/app.log",
-                pretty_print=False,
-            ),
-        ),
-    ],
-)
-```
-
-### Factory Functions
-
-For convenience, use the built-in factory functions:
-
-```python
-from cl import (
-    create_console_config,
-    create_file_config,
-    create_console_file_config,
-    create_console_datadog_config,
-    create_console_langsmith_config,
-    LogLevel
-)
-
-# Simple console configuration
-config = create_console_config(level=LogLevel.DEBUG)
-
-# File-only configuration
-config = create_file_config(
-    file_path="logs/app.log",
-    level=LogLevel.INFO
-)
-
-# Console + File
-config = create_console_file_config(
-    file_path="logs/app.log",
-    level=LogLevel.INFO,
-    pretty_print=True
-)
-
-# Console + Datadog
-config = create_console_datadog_config(
-    datadog_api_key="your-api-key",
-    datadog_service="my-service",
-    datadog_env="production"
-)
-
-# Console + LangSmith
-config = create_console_langsmith_config(
-    api_key="your-langsmith-api-key",
-    project_name="observability",
-    tags=["cl", "staging"]
-)
-```
+Console, file, multi-handler, Datadog and LangSmith configuration, and the factory functions, are in the
+[Configuration Guide](./configuration.md).
 
 ## Using Decorators
 
@@ -239,7 +110,7 @@ from cl import log_call, LogLevel
 
 @log_call()
 async def process_data(data_id: str):
-    """Automatically logs function entry and exit."""
+    """Logs one record when the call finishes."""
     result = await fetch_data(data_id)
     return result
 
@@ -340,6 +211,7 @@ Install the `llm` extra (`httpx`), then pass the transport to the client; no cal
 sites change. Only OpenAI-compatible POST paths (`/chat/completions`,
 `/completions`, `/embeddings`, `/responses`, `/messages`) are logged.
 
+<!-- skip-import-check -->
 ```python
 import httpx
 from cl.llm_httpx import LLMLoggingTransport  # AsyncLLMLoggingTransport for async
@@ -453,144 +325,6 @@ await logger.info(
     "Processing tenant request",
     multi_tenant=tenant
 )
-```
-
-## Multi-Handler Setup
-
-### Console + File
-
-```python
-from cl import CrewLogger, create_console_file_config
-
-config = create_console_file_config(
-    file_path="logs/application.log",
-    level=LogLevel.INFO,
-    pretty_print=True
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-Add per-log tags for LangSmith:
-
-```python
-await logger.info(
-    "LangSmith log with extra tags",
-    extra={"langsmith_tags": ["experiment:A", "tenant:demo"]},
-)
-```
-
-### Console + Cloud
-
-```python
-from cl import CrewLogger, create_console_datadog_config
-
-config = create_console_datadog_config(
-    datadog_api_key="your-api-key",
-    datadog_service="my-service",
-    datadog_env="production"
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-### Custom Multi-Handler
-
-```python
-from cl import (
-    ConsoleLogConfig,
-    DatadogLogConfig,
-    CrewLogger,
-    LogLevel,
-    MultiHandlerLogConfig,
-)
-from cl.configs import HandlerConfig
-
-config = MultiHandlerLogConfig(
-    level=LogLevel.INFO,
-    handlers=[
-        HandlerConfig(
-            type="console",
-            config=ConsoleLogConfig(level=LogLevel.INFO, pretty_print=True),
-        ),
-        HandlerConfig(
-            type="file",
-            config=ConsoleLogConfig(
-                level=LogLevel.INFO,
-                output_mode="file",
-                destination="logs/app.log",
-                pretty_print=False,
-            ),
-        ),
-        HandlerConfig(
-            type="cloud",
-            config=datadog_config,
-            platform_config=datadog_config.to_platform_config(),
-        )
-    ]
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-## Cloud Integrations
-
-### Datadog
-
-```python
-from cl import CrewLogger, DatadogLogConfig
-
-config = DatadogLogConfig(
-    api_key="your-datadog-api-key",
-    service="my-service",
-    env="production",
-    level=LogLevel.INFO
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-### LangSmith
-
-```python
-from cl import CrewLogger, create_console_langsmith_config
-
-config = create_console_langsmith_config(
-    api_key="your-langsmith-api-key",
-    project_name="observability",
-    tags=["cl", "production"]
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-### AWS CloudWatch (Coming Soon)
-
-```python
-from cl import CrewLogger, AWSCloudWatchLogConfig
-
-config = AWSCloudWatchLogConfig(
-    log_group="my-log-group",
-    log_stream="my-log-stream",
-    aws_region="us-east-1",
-    level=LogLevel.INFO
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-### GCP Logging (Coming Soon)
-
-```python
-from cl import CrewLogger, GCPLoggingConfig
-
-config = GCPLoggingConfig(
-    project_id="my-project",
-    log_name="my-log",
-    level=LogLevel.INFO
-)
-
-logger = CrewLogger(config, "my_app")
 ```
 
 ## Common Patterns
@@ -710,6 +444,34 @@ await logger.info("Custom blue message", color="blue")
 await logger.info("Bold green", color="bold_green")
 ```
 
+## Choosing a configuration
+
+```
+Need logging?
+|-- Simple console            -> ConsoleLogConfig
+|-- Console + file            -> create_console_file_config()
+|-- Datadog or LangSmith      -> create_console_datadog_config() / create_console_langsmith_config()
+|-- Several outputs           -> MultiHandlerLogConfig
+`-- Log a function's calls    -> the @log_call decorator
+```
+
+| Situation | Level |
+|-----------|-------|
+| Debugging detail | `DEBUG` |
+| Normal operations | `INFO` |
+| Potential problems | `WARNING` |
+| Errors | `ERROR` |
+| Critical failures | `CRITICAL` |
+
+## Common mistakes
+
+1. **Missing `await`.** Every logging method is a coroutine; the `*_sync` variants exist for code outside
+   an event loop.
+2. **Not closing the logger.** Call `await logger.close()` (or `flush()`) before shutdown, or buffered logs are lost.
+3. **Importing only `CrewLogger`.** Import `LogLevel` and the config class too.
+4. **Expecting the cloud handlers for AWS, GCP or Azure to work.** They are not implemented; see
+   [Configuration](./configuration.md#aws-gcp-and-azure-are-not-implemented).
+
 ## Best Practices
 
 1. **Always close the logger** when your application exits
@@ -724,7 +486,7 @@ await logger.info("Bold green", color="bold_green")
 
 ## See Also
 
-- [API Reference](./API_REFERENCE.md) - Complete API documentation
-- [Examples](./examples/) - Working example scripts
-- [Architecture](./documentation/architecture.md) - Design and architecture details
-- [AI Agent Guide](./.ai/context.md) - Quick reference for AI agents
+- [Getting Started](./getting-started.md)
+- [Configuration Guide](./configuration.md)
+- [API Reference](./api-reference.md)
+- [Best Practices](./best-practices.md)

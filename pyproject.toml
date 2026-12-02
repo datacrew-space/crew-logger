@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,19 +7,15 @@ name = "cl"
 version = "1.7.0"
 description = "A flexible logging library with support for cloud providers, multi-tenancy, and structured logging"
 readme = "README.md"
-requires-python = ">=3.8.1"
-license = {text = "MIT"}
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["logging", "datadog", "cloud", "observability", "structured-logging"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: System :: Logging",
 ]
 dependencies = [
@@ -68,7 +64,7 @@ Issues = "https://github.com/datacrew-space/crew-logger/issues"
 # Lint and format rules live in ruff.toml (it extends the shared ruff-base.toml).
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.13"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

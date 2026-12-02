@@ -28,6 +28,7 @@ cl/
 │   ├── base.py                 # LogHandler abstract base class
 │   ├── console.py              # ConsoleHandler for stdout
 │   ├── file.py                 # FileHandler for file output
+│   ├── http.py                 # HttpLogHandler: posts batches over HTTP
 │   └── cloud/                  # Cloud platform handlers
 │       ├── __init__.py         # Module exports
 │       ├── base.py             # CloudHandler abstract base
@@ -41,7 +42,12 @@ cl/
 ├── logger.py                    # Main CrewLogger class
 ├── decorators.py                # @log_call decorator
 ├── utils.py                     # Utility functions
-└── README.md                    # Project documentation
+├── redaction.py                 # Hides secrets by name (standard library only)
+├── safe.py                      # safe_log_config: a decorator config that records no payloads
+├── color_utils.py              # Console colours
+├── llm.py                       # OpenAI-compatible call logging (LLMCall)
+├── llm_httpx.py                 # httpx transports for LLM call logging (needs httpx)
+└── llm_asgi.py                  # ASGI middleware for LLM call logging
 ```
 
 ## Design Principles
@@ -162,9 +168,9 @@ Convenience functions for common configurations:
 
 #### Specific Cloud Handlers
 - `DatadogHandler` - Direct HTTP API integration
-- `AWSCloudWatchHandler` - AWS integration (TODO)
-- `GCPLoggingHandler` - GCP integration (TODO)
-- `AzureLogAnalyticsHandler` - Azure integration (TODO)
+- `AWSCloudWatchHandler` - AWS integration (not implemented: raises `NotImplementedError` when constructed)
+- `GCPLoggingHandler` - GCP integration (not implemented: raises `NotImplementedError` when constructed)
+- `AzureLogAnalyticsHandler` - Azure integration (not implemented: raises `NotImplementedError` when constructed)
 
 ### 4. Main Logger (`logger.py`)
 
@@ -261,11 +267,11 @@ async def fetch_user_data(user_id: str):
 ### Structured Logging with Context
 
 ```python
-from cl import get_logger, Entity, HTTPDetails
+from cl import get_logger, LogEntity, HTTPDetails
 
 logger = get_logger("myapp")
 
-entity = Entity(type="dataset", id="abc123", name="Sales Data")
+entity = LogEntity(type="dataset", id="abc123", name="Sales Data")
 http_details = HTTPDetails(method="GET", url="/api/data", status_code=200)
 
 await logger.info(
@@ -315,9 +321,7 @@ await logger.info(
 
 ## Future Enhancements
 
-- [ ] Complete AWS CloudWatch implementation
-- [ ] Complete GCP Logging implementation
-- [ ] Complete Azure Log Analytics implementation
+- [ ] Implement the AWS CloudWatch, GCP Logging and Azure Log Analytics handlers (today they raise `NotImplementedError`)
 - [ ] Add log filtering/sampling
 - [ ] Add log rotation for file handler
 - [ ] Add metrics and monitoring

@@ -47,7 +47,7 @@ class DemoActivityServer:
         self.honour_idempotency = honour_idempotency
         self._seen_keys: set = set()
         # One item per request that carried a valid token:
-        # {"status": int, "entries": [...], "key": str, "stored": bool}
+        # Keys: status (int), entries (list), key (str), stored (bool).
         self.requests: List[Dict[str, Any]] = []
         self.rejected = 0  # requests with a missing or wrong token
         self._lock = threading.Lock()
@@ -83,7 +83,7 @@ class DemoActivityServer:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802 (name set by http.server)
+            def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length)
                 if (

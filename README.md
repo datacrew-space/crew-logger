@@ -1,6 +1,6 @@
 # crew-logger
 
-[![Python 3.8.1+](https://img.shields.io/badge/python-3.8.1+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Structured, async-first logging for Python services. You log a message plus named fields; crew-logger
@@ -18,7 +18,7 @@ bridge), and not a log server. The package name and the import name are both `cl
 | | |
 |---|---|
 | Version | 1.7.0 |
-| Python | 3.8.1 or newer (builds and installs on 3.8; CI runs 3.13) |
+| Python | 3.13 or newer |
 | Required packages | `pydantic`, `typing-extensions`, `requests` |
 | License | MIT |
 
@@ -316,16 +316,18 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
 
 | Document | Description |
 |----------|-------------|
-| [USAGE.md](USAGE.md) | Longer usage guide |
-| [API_REFERENCE.md](API_REFERENCE.md) | API reference |
 | [docs/getting-started.md](docs/getting-started.md) | Step-by-step introduction |
+| [docs/usage.md](docs/usage.md) | Longer usage guide |
 | [docs/configuration.md](docs/configuration.md) | Every configuration option |
+| [docs/api-reference.md](docs/api-reference.md) | API reference |
 | [docs/best-practices.md](docs/best-practices.md) | Recommended patterns |
+| [docs/architecture.md](docs/architecture.md) | Design notes |
+| [docs/console-colors.md](docs/console-colors.md) | Console colours |
+| [docs/releasing.md](docs/releasing.md) | How releases work |
 | [examples/](examples/) | All example scripts |
-| [documentation/architecture.md](documentation/architecture.md) | Design notes |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
 
-For AI agents, a short reference is in [.ai/context.md](.ai/context.md).
+Coding agents working in this repository should read [AGENTS.md](AGENTS.md).
 
 ## License
 

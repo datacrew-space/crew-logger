@@ -10,16 +10,13 @@ This example demonstrates the console color functionality:
 """
 
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel, log_call
+
+from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call
 
 
 async def main():
     # Create console logger
-    config = ConsoleLogConfig(
-        level=LogLevel.DEBUG,
-        format="text",
-        pretty_print=False
-    )
+    config = ConsoleLogConfig(level=LogLevel.DEBUG, format="text", pretty_print=False)
     logger = CrewLogger(config, "demo_app")
 
     print("=== Default Log Colors ===")
