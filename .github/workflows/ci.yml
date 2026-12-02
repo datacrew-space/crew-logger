@@ -36,24 +36,6 @@ jobs:
       # does not have.
       skip-hooks: commit-identity
 
-  # The package supports Python 3.8.1 and newer (pyproject.toml), but the shared job above runs 3.13
-  # only. This job runs the same tests on the floor version, with the locked environment. Same
-  # SHA-pinned setup-uv and uv version as the shared workflow.
-  test-py38:
-    name: test (python 3.8)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.13.7"
-          python-version: "3.8"
-          enable-cache: true
-      - run: uv run --locked python -m pytest tests/ -q --tb=short
-
   # crew-logger-ts: type-level and unit tests, then the build. Actions are pinned to the same commit
   # SHAs the shared workflow uses.
   ts:
@@ -84,7 +66,6 @@ jobs:
     name: ci-ok
     needs:
       - python
-      - test-py38
       - ts
     if: always()
     runs-on: ubuntu-latest

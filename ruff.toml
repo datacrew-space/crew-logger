@@ -2,11 +2,8 @@
 # Never write `select =` here: it would replace the base rule set. Add rules with `extend-select`.
 extend = "ruff-base.toml"
 
-# This package supports Python 3.8.1 and newer, so the base's py313 target and 120-column width are
-# overridden here. Changing either would rewrite most of the source (and any `X | Y` syntax would break
-# 3.8). Lift when: the supported Python floor is raised.
-target-version = "py38"
-line-length = 88
+target-version = "py313"
+line-length = 88  # kept from before the shared base (120): changing it would rewrite most of the source.
 
 [format]
 exclude = ["*.md"]
@@ -16,7 +13,10 @@ exclude = ["*.md"]
 extend-select = [
     "E", "W", "N", "B", "SIM", "RET", "C4", "PIE", "ARG", "ERA", "C90", "RUF",
 ]
-ignore = ["E501", "UP006", "UP035"]
+# UP006/UP035/UP045/UP042/UP017 (typing and datetime modernisation), B905 (zip strict) and RUF007
+# (pairwise) became reportable when the target moved to py313. Fixing them rewrites src/ while
+# fix/utc-timestamps edits it. Lift when: a dedicated modernisation PR lands, then delete each code.
+ignore = ["E501", "UP006", "UP035", "UP045", "UP042", "UP017", "B905", "RUF007"]
 
 [lint.mccabe]
 max-complexity = 12

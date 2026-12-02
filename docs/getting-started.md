@@ -4,7 +4,7 @@ A step-by-step introduction to the cl library.
 
 ## Prerequisites
 
-- Python 3.8 or higher
+- Python 3.13 or higher
 - pip (Python package manager)
 
 ## Installation

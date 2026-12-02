@@ -35,18 +35,22 @@ Only the Python package `cl`, at the repository root. The TypeScript package in 
 | `.release-please-manifest.json` | the last released version (seeded at 1.7.0) |
 | `pyproject.toml` | the package version, bumped by the release PR |
 | `uv.lock` | the package's own `cl` entry, bumped by the release PR so `uv lock --check` still passes |
-| `src/cl/__init__.py` | `__version__`, **not** bumped yet |
+| `src/cl/__init__.py` | `__version__`, bumped by the release PR |
 
-`tests/test_release_config.py` fails when these disagree. `__version__` needs the comment
-`# x-release-please-version` on its line and the path `src/cl/__init__.py` in the `extra-files` of
-`release-please-config.json` before release-please can bump it; until then the test on the first release
-PR fails, which is the reminder to do both in that PR.
+`tests/test_release_config.py` fails when these disagree. No marker or `extra-files` entry is needed for
+`__version__`: release-please 17.11.2's python strategy reads the project name from `pyproject.toml`
+(`cl`) and rewrites `__version__ = "x.y.z"` in `src/cl/__init__.py` (it tries `<name>/__init__.py` and
+`src/<name>/__init__.py`, with `-` turned into `_`). Read from the strategy source, not yet run against this
+repository. If the project is ever renamed so the import name differs from the distribution name, add
+`# x-release-please-version` on that line and the path to `extra-files`.
 
 ## The first release
 
 No tag exists. The manifest says `1.7.0` (already released) and `bootstrap-sha` points at the commit that
-carries that version, so the first changelog starts after it. The first release PR proposes 1.7.1 or
-1.8.0 depending on the commits since. Remove `bootstrap-sha` after that release PR has merged.
+carries that version, so the first changelog starts after it. The Python floor was raised to 3.13 in a
+`feat!:` commit, so the first release PR proposes **2.0.0** (`bump-minor-pre-major` only softens breaking
+changes below 1.0). The pull request that raised it must be squash-merged with a title that keeps the `!`,
+or the breaking change is lost and release-please proposes 1.8.0. Remove `bootstrap-sha` after that release PR has merged.
 
 `CHANGELOG.md` keeps its history. release-please inserts each new release above the newest numbered
 heading, below the hand-written `## Unreleased` section. Before merging the first release PR, move the

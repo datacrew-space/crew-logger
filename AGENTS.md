@@ -44,7 +44,6 @@ docs, in tests or in commit messages that you would not publish.
 ```bash
 uv sync
 uv run pytest tests/ -q                       # full suite
-uv run --python 3.8 pytest tests/ -q          # the supported floor (CI runs it as test (python 3.8))
 uv run ruff check . && uv run ruff format --check .
 uvx pre-commit run --all-files                # needs: uvx pre-commit install --hook-type pre-commit --hook-type commit-msg
 cd ts && npm ci && npm test && npm run build
@@ -58,7 +57,7 @@ Use a Conventional Commits title (`fix:`, `feat:`, `docs:`, `ci:` ...) for commi
 
 ## Do not
 
-- Do not raise the Python floor (3.8.1): no `X | Y` unions at runtime, no `match`, no `asyncio.to_thread`.
+- Python 3.13 is the minimum (`requires-python >=3.13`). Do not add code or CI jobs for older versions.
 - Do not edit `ruff-base.toml` (a verbatim copy of a shared file; the lint job checks drift). Repo rules go in `ruff.toml`.
 - Do not add a publish or deploy workflow, a self-hosted runner, `pull_request_target`, secrets or variables.
   Pull requests may come from forks, so CI runs on GitHub-hosted runners only.

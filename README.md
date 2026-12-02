@@ -1,6 +1,6 @@
 # crew-logger
 
-[![Python 3.8.1+](https://img.shields.io/badge/python-3.8.1+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Structured, async-first logging for Python services. You log a message plus named fields; crew-logger
@@ -18,7 +18,7 @@ bridge), and not a log server. The package name and the import name are both `cl
 | | |
 |---|---|
 | Version | 1.7.0 |
-| Python | 3.8.1 or newer (builds and installs on 3.8; CI runs 3.13) |
+| Python | 3.13 or newer |
 | Required packages | `pydantic`, `typing-extensions`, `requests` |
 | License | MIT |
 
