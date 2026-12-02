@@ -74,12 +74,12 @@ def test_metadata_is_redacted_and_llm_usage_is_kept() -> None:
             "total_tokens": 7,
             "max_tokens": 9,
         },
-        "auth": {"refresh_token": CANARY},
+        "oauth_info": {"refresh_token": CANARY},
     }
     d = _entry(metadata=meta).to_dict()
     assert d["metadata"]["llm"] == meta["llm"]
-    assert d["metadata"]["auth"] == {"refresh_token": R}
-    assert meta["auth"]["refresh_token"] == CANARY  # caller's object untouched
+    assert d["metadata"]["oauth_info"] == {"refresh_token": R}
+    assert meta["oauth_info"]["refresh_token"] == CANARY  # caller's object untouched
 
 
 def test_entity_and_error_payloads_are_redacted() -> None:
@@ -395,7 +395,7 @@ def test_sanitize_params_uses_the_shared_matcher() -> None:
     assert out["x-auth-token"] == R
     assert out["total_tokens"] == "5"
     assert out["name"] == "n"
-    assert out["auth"] == "<object>"
+    assert out["auth"] == R
 
 
 def test_custom_sensitive_params_add_to_the_defaults() -> None:
@@ -488,3 +488,41 @@ def test_llm_call_record_keeps_usage_counts() -> None:
     assert llm["completion_tokens"] == 4
     assert llm["total_tokens"] == 7
     assert llm["max_tokens"] == 50
+
+
+def test_datadog_to_dict_objects_are_redacted() -> None:
+    from cl.configs.cloud import DatadogLogConfig
+    from cl.handlers.cloud.datadog import DatadogHandler
+
+    class Wrapper:
+        def to_dict(self) -> Dict[str, Any]:
+            return {"api_key": CANARY, "region": "eu"}
+
+    handler = DatadogHandler(DatadogLogConfig(api_key="dd-key"))
+    out = handler._safe_serialize({"client": Wrapper()})
+    assert CANARY not in json.dumps(out)
+    assert out["client"]["region"] == "eu"
+
+
+def test_datadog_keeps_the_event_when_http_details_fail_closed(monkeypatch) -> None:
+    import requests
+
+    from cl.configs.cloud import DatadogLogConfig
+    from cl.handlers.cloud.datadog import DatadogHandler
+
+    posted: List[Any] = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):  # noqa: ARG001
+        posted.append(json)
+        return types.SimpleNamespace(status_code=202)
+
+    class BadKey:
+        def __str__(self) -> str:
+            raise ValueError("boom")
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    handler = DatadogHandler(DatadogLogConfig(api_key="dd-key"))
+    entry = _http_entry()
+    entry.http_details.headers = {BadKey(): "a"}
+    assert asyncio.run(handler._send_to_cloud([entry])) is True
+    assert posted and posted[0][0]["http_details"]["method"] == "POST"

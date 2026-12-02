@@ -18,14 +18,17 @@ secret inside free text (a log message, an exception message) is not found.
 
 Walking: dict/list/tuple/set, dataclasses and pydantic models are rebuilt (the input is never
 mutated); JSON text and form-encoded text are parsed and redacted; URL userinfo, query and fragment
-are redacted. Depth is bounded, cycles are cut, and any failure drops the failing value (it is
-replaced) instead of raising.
+are redacted. Depth is bounded and cycles are cut. When walking a value raises one of the errors in
+``WALK_ERRORS`` (the ordinary ones a caller's object can raise), that value is replaced instead of
+raising. Any other exception type raised by caller code (a custom exception, for example) is not
+caught here and propagates to the caller.
 """
 
 import dataclasses
 import json
 import re
-from collections.abc import Mapping
+from collections import deque
+from collections.abc import ItemsView, KeysView, Mapping, ValuesView
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
@@ -65,8 +68,16 @@ _ANY_WORD = frozenset(
         "credential",
         "credentials",
         "dsn",
+        "dsns",
         "bearer",
         "jwt",
+        "jwts",
+        "cred",
+        "creds",
+        "passwds",
+        "pwds",
+        "passphrases",
+        "authorizations",
     }
 )
 # A name containing these two words next to each other is sensitive.
@@ -83,6 +94,13 @@ _PAIRS = frozenset(
         ("session", "key"),
         ("encryption", "key"),
         ("master", "key"),
+        ("client", "key"),
+        ("app", "key"),
+        ("consumer", "key"),
+        ("subscription", "key"),
+        ("ssh", "key"),
+        ("auth", "header"),
+        ("token", "value"),
     }
 )
 # "<qualifier>_tokens" is sensitive; "total_tokens", "max_tokens" and so on are not.
@@ -140,13 +158,17 @@ _NAME_CACHE: Dict[str, bool] = {}
 _NAME_CACHE_LIMIT = 4096
 
 
+# Plural spellings that count as their singular in a pair ("api_keys" is "api_key").
+_SINGULAR = {"keys": "key", "strings": "string", "urls": "url", "uris": "uri"}
+
+
 def _words(name: str) -> List[str]:
     words = []
     for part in _NON_ALNUM.split(name):
         for piece in _CAMEL.split(part):
             word = piece.lower().rstrip("0123456789")
             if word:
-                words.append(word)
+                words.append(_SINGULAR.get(word, word))
     return words
 
 
@@ -163,7 +185,7 @@ def _default_match(name: str) -> bool:
     if any(pair in _PAIRS for pair in zip(words, words[1:])):
         return True
     last = words[-1]
-    if last == "token":
+    if last in ("token", "auth"):
         return True
     if last == "tokens" and _TOKEN_QUALIFIERS.intersection(words[:-1]):
         return True
@@ -284,7 +306,20 @@ class Redactor:
     @staticmethod
     def _as_container(value: Any) -> Any:
         """The Mapping or iterable to walk for ``value``, or None for a leaf object."""
-        if isinstance(value, (Mapping, list, tuple, set, frozenset)):
+        fields = getattr(value, "_fields", None)
+        if isinstance(value, tuple) and isinstance(fields, tuple):
+            return dict(zip(fields, value))  # a namedtuple: keep its field names
+        containers = (
+            list,
+            tuple,
+            set,
+            frozenset,
+            deque,
+            ItemsView,
+            KeysView,
+            ValuesView,
+        )
+        if isinstance(value, (Mapping, *containers)):
             return value
         cls = type(value)
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
@@ -300,7 +335,7 @@ class Redactor:
     ) -> Any:
         try:
             if (
-                isinstance(item, tuple)
+                isinstance(item, (tuple, list))
                 and len(item) == 2
                 and isinstance(item[0], str)
                 and self.is_sensitive_name(item[0], extra)
@@ -332,8 +367,13 @@ class Redactor:
             return self._json_text(text, extra)
         if _URL_START.match(text):
             return self._url(text, extra)
-        if _FORM_BODY.match(text):
-            return self._pairs(text, extra)
+        if _FORM_BODY.match(stripped):
+            start = text.index(stripped)
+            return (
+                text[:start]
+                + self._pairs(stripped, extra)
+                + text[start + len(stripped) :]
+            )
         return text
 
     def _json_text(self, text: str, extra: FrozenSet[str]) -> str:

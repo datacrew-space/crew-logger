@@ -66,7 +66,7 @@ class DatadogHandler(CloudHandler):
         # Handle objects with to_dict method
         if hasattr(obj, "to_dict") and callable(obj.to_dict):
             try:
-                return self._safe_serialize(obj.to_dict())
+                return self._safe_serialize(redact(obj.to_dict()))
             # _safe_serialize's whole contract is that arbitrary caller objects
             # cannot break log emission; to_dict() is user code.
             except Exception:  # noqa: BLE001
@@ -149,7 +149,9 @@ class DatadogHandler(CloudHandler):
                     }
 
                 if entry.http_details:
-                    http = snapshot.get("http_details") or {}
+                    http = snapshot.get("http_details")
+                    if not isinstance(http, dict):
+                        http = {}  # redaction failed closed: keep the event
                     response_body = http.get("response_body")
                     log_data["http_details"] = {
                         "method": entry.http_details.method,

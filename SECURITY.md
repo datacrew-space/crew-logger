@@ -15,8 +15,9 @@ webhook URLs and signing keys. Counters such as `total_tokens` and names such as
 It is applied to `extra`, `metadata`, the entity, the error, `http_details` (URL userinfo, query and
 fragment, headers, params, JSON and form bodies, redacted before they are cut to length), the decorator
 `parameters`, and every handler (console, file, HTTP, Datadog, LangSmith). Add your own names with
-`cl.register_sensitive_names(...)`; the defaults cannot be turned off. A failure inside redaction drops the
-value and keeps the log event.
+`cl.register_sensitive_names(...)`; the defaults cannot be turned off. When reading a value raises an ordinary error
+(`AttributeError`, `TypeError`, `ValueError`, `LookupError`, `OSError`, `RuntimeError`, `ArithmeticError`),
+that value is replaced and the log event is kept.
 
 ## What is NOT redacted
 
@@ -25,7 +26,9 @@ value and keeps the log event.
 - Objects that are logged through their own `str()`.
 - Request and response bodies that are neither JSON nor form-encoded.
 - URL query names that are not on the list above (for example a bare `key` or `sig`).
-- Exceptions raised by your own code from `to_dict` or `__getattr__` while a value is being read.
+- Custom exception types raised by your own code (`to_dict`, `__getattr__`, `__str__`, `items()`) while a
+  value is being read. They propagate out of redaction; the handler that called it may then lose that batch.
+- Pagination-style names such as `next_token` and `page_token` are hidden too (names ending in `token`).
 - The TypeScript package in `ts/`, which has no redaction.
 
 ## Reporting a vulnerability

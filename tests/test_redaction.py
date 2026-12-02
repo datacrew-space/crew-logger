@@ -22,6 +22,27 @@ from cl.redaction import (
 CANARY = "canary-value-9f3a"
 
 HIDDEN_NAMES = [
+    "api_keys",
+    "apiKeys",
+    "API-KEYS",
+    "private_keys",
+    "signing_keys",
+    "client_key",
+    "app_key",
+    "consumer_key",
+    "subscription_key",
+    "ocp-apim-subscription-key",
+    "ssh_key",
+    "auth",
+    "Auth",
+    "auth_header",
+    "token_value",
+    "creds",
+    "cred",
+    "passwords",
+    "connection_strings",
+    "webhook_urls",
+    "dsns",
     "api_key",
     "API_KEY",
     "apiKey",
@@ -92,6 +113,23 @@ HIDDEN_NAMES = [
 ]
 
 KEPT_NAMES = [
+    "author",
+    "authors",
+    "key",
+    "keys",
+    "primary_key",
+    "sort_key",
+    "total_tokens",
+    "prompt_tokens",
+    "completion_tokens",
+    "max_tokens",
+    "token_count",
+    "tokenizer",
+    "keyboard",
+    "session_id",
+    "pass",
+    "sig",
+    "signature",
     "total_tokens",
     "prompt_tokens",
     "completion_tokens",
@@ -464,3 +502,34 @@ def test_the_module_is_standard_library_only() -> None:
     assert "cl" not in roots
     if stdlib is not None:
         assert roots <= set(stdlib), roots - set(stdlib)
+
+
+# --- walker gaps found in review ---------------------------------------------------------
+
+
+def test_namedtuple_field_names_are_used() -> None:
+    import collections
+
+    nt = collections.namedtuple("NT", "api_key region")
+    out = redact(nt(CANARY, "eu"))
+    assert CANARY not in json.dumps(out)
+    assert "eu" in json.dumps(out)
+
+
+def test_list_pairs_are_matched_like_tuple_pairs() -> None:
+    out = redact({"headers": [["api_key", CANARY], ["accept", "json"]]})
+    assert out == {"headers": [["api_key", REDACTED], ["accept", "json"]]}
+
+
+def test_deque_and_dict_items_are_walked() -> None:
+    import collections
+
+    out = redact(
+        {"d": collections.deque([{"token": CANARY}]), "i": {"api_key": CANARY}.items()}
+    )
+    assert CANARY not in json.dumps(out)
+
+
+def test_form_text_with_surrounding_space_is_parsed() -> None:
+    assert redact("api_key=" + CANARY + " ") == "api_key=" + REDACTED + " "
+    assert redact(" a=1&password=" + CANARY) == " a=1&password=" + REDACTED
