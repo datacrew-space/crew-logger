@@ -1,3 +1,4 @@
+import asyncio
 from abc import ABC, abstractmethod
 from typing import List
 
@@ -8,12 +9,30 @@ from ..configs.base import LogConfig
 class LogHandler(ABC):
     """Base class for log handlers"""
 
+    #: True for a handler that does only quick, local writes (console, file).
+    #: The logger calls ``write_blocking`` on such a handler inline, so the
+    #: entry is written when a ``*_sync`` call returns. Leave it False for
+    #: anything that waits on a network: those handlers are called with
+    #: ``await write()``, never on the event loop's thread, from a queue.
+    writes_inline: bool = False
+
     def __init__(self, config: LogConfig):
         self.config = config
 
     @abstractmethod
     async def write(self, entries: List[LogEntry]) -> bool:
         """Write log entries to destination"""
+
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        """Write entries and return once they are written, without an event loop.
+
+        Called inline for handlers with ``writes_inline = True`` and at
+        interpreter exit for every handler. The default runs ``write`` to
+        completion on a private loop, which is right at exit; override it with a
+        plain blocking write if ``write`` depends on an executor or other
+        machinery that is gone by then (see ``HttpLogHandler``).
+        """
+        return asyncio.run(self.write(entries))
 
     @abstractmethod
     async def flush(self) -> bool:

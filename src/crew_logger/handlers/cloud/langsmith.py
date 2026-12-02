@@ -65,6 +65,11 @@ class LangSmithHandler(CloudHandler):
 
         return Client(**client_kwargs)
 
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        """Send now on the calling thread (used at interpreter exit)."""
+        self._emit_entries(entries)
+        return True
+
     async def _send_to_cloud(self, entries: List[LogEntry]) -> bool:
         """Bridge async write contract with the sync LangSmith client."""
         await asyncio.to_thread(self._emit_entries, entries)

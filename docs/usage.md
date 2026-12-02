@@ -463,6 +463,23 @@ Need logging?
 | Errors | `ERROR` |
 | Critical failures | `CRITICAL` |
 
+## When is a line written?
+
+| Call | When it returns | Written to console and file | Network handlers (HTTP, Datadog, LangSmith) |
+|---|---|---|---|
+| `logger.info_sync(...)` (any `*_sync`), with or without a running loop | The entry is already written | Yes, in call order, before it returns | Queued; sent on a full batch, the interval flush, `flush()`/`close()` and at interpreter exit. With no loop running they are sent before it returns |
+| `await logger.info(...)` | The entry is buffered | By the next `*_sync` call, a full batch (`batch_size`), the interval flush (`flush_interval`), `await logger.flush()`/`close()` or interpreter exit | Same triggers |
+
+- `*_sync` hands entries buffered by earlier `await` calls over first, so order is the order of the calls.
+- Network I/O never happens on the event loop's thread from a `*_sync` call. The cost of that guarantee
+  is that a remote delivery can be lost if the process is killed (no `atexit`) before the next trigger.
+- A handler you write yourself is treated as remote unless it sets `writes_inline = True` and implements
+  `write_blocking`. Do that only for quick local writes.
+- A handler that fails is reported on stderr and the call carries on. An entry that cannot be built (for
+  example an invalid level) raises from `*_sync`.
+- Entries pending at normal interpreter exit are delivered by an `atexit` hook, using blocking writes.
+  `kill -9`, a crash or `os._exit` skip it; `await logger.close()` is still the right way to stop.
+
 ## Common mistakes
 
 1. **Missing `await`.** Every logging method is a coroutine; the `*_sync` variants exist for code outside

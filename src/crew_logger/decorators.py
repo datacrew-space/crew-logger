@@ -448,6 +448,76 @@ def _error_payload(
     }
 
 
+def _log_kwargs(
+    context: Dict[str, Any],
+    duration_ms: int,
+    status: str,
+    level_name: Optional[str],
+    color: Optional[str],
+    extra: Dict[str, Any],
+    exc: Optional[BaseException],
+    redact_exc: bool,
+) -> Dict[str, Any]:
+    """Keyword arguments for ``logger.log`` / ``logger.log_sync``."""
+    kwargs: Dict[str, Any] = dict(context)
+    kwargs["duration_ms"] = duration_ms
+    kwargs["status"] = status
+    kwargs["color"] = color
+    kwargs["extra"] = extra
+    if level_name is not None:
+        kwargs["level_name"] = level_name
+    if exc is not None:
+        if redact_exc:
+            kwargs["error"] = {"type": type(exc).__name__}
+        else:
+            kwargs["exc_info"] = exc
+    return kwargs
+
+
+def _emit_log_sync(
+    logger: Any,
+    *,
+    level: LogLevel,
+    message: str,
+    duration_ms: int,
+    status: str,
+    level_name: Optional[str],
+    color: Optional[str],
+    context: Dict[str, Any],
+    extra: Dict[str, Any],
+    exc: Optional[BaseException] = None,
+    redact_exc: bool = False,
+) -> None:
+    """Sync twin of :func:`_emit_log`: a logger with ``log_sync`` gets its guarantee
+    (written to console and file when this returns); anything else goes through the
+    generic bridge."""
+    if hasattr(logger, "log_sync"):
+        logger.log_sync(
+            level,
+            message,
+            **_log_kwargs(
+                context, duration_ms, status, level_name, color, extra, exc, redact_exc
+            ),
+        )
+        return
+    _drive_emit(
+        logger,
+        lambda: _emit_log(
+            logger,
+            level=level,
+            message=message,
+            duration_ms=duration_ms,
+            status=status,
+            level_name=level_name,
+            color=color,
+            context=context,
+            extra=extra,
+            exc=exc,
+            redact_exc=redact_exc,
+        ),
+    )
+
+
 async def _emit_log(
     logger: Any,
     *,
@@ -468,19 +538,13 @@ async def _emit_log(
     ``logger.write`` for handler-like objects that expose only a write method.
     """
     if hasattr(logger, "log"):
-        kwargs: Dict[str, Any] = dict(context)
-        kwargs["duration_ms"] = duration_ms
-        kwargs["status"] = status
-        kwargs["color"] = color
-        kwargs["extra"] = extra
-        if level_name is not None:
-            kwargs["level_name"] = level_name
-        if exc is not None:
-            if redact_exc:
-                kwargs["error"] = {"type": type(exc).__name__}
-            else:
-                kwargs["exc_info"] = exc
-        await logger.log(level, message, **kwargs)
+        await logger.log(
+            level,
+            message,
+            **_log_kwargs(
+                context, duration_ms, status, level_name, color, extra, exc, redact_exc
+            ),
+        )
         return
 
     if hasattr(logger, "write"):
@@ -587,7 +651,7 @@ def _run_logged_sync(
             config, action, log_context, extra, http_details, result, duration_ms
         )
         if logger:
-            _drive_emit(logger, lambda: _emit_log(logger, **emit))
+            _emit_log_sync(logger, **emit)
         if is_error and config.raise_on_error:
             raise HTTPCallError(status_code, action)
         return result
@@ -599,10 +663,7 @@ def _run_logged_sync(
             err = _error_payload(
                 config, action, log_context, extra, http_details, exc, duration_ms
             )
-            # Bind to a name that survives the except block: Python clears the
-            # ``as exc`` name on block exit, but the emit may run fire-and-forget.
-            raised = exc
-            _drive_emit(logger, lambda: _emit_log(logger, exc=raised, **err))
+            _emit_log_sync(logger, exc=exc, **err)
         raise
 
 

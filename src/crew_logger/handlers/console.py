@@ -20,7 +20,13 @@ DEFAULT_LOG_COLORS = {
 
 
 class ConsoleHandler(LogHandler):
-    """Handler for console output"""
+    """Handler for console output.
+
+    Writes inline and flushes stdout after every batch: a piped stdout is block
+    buffered, so without the flush lines are lost when the process is killed.
+    """
+
+    writes_inline = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -42,6 +48,10 @@ class ConsoleHandler(LogHandler):
 
     async def write(self, entries: List[LogEntry]) -> bool:
         """Write entries to console"""
+        return self.write_blocking(entries)
+
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        """Write entries to console and flush stdout."""
         try:
             for entry in entries:
                 # Get the color to use (explicit or default)
@@ -83,6 +93,7 @@ class ConsoleHandler(LogHandler):
                     print(log_line)
                     if error_stack:
                         print(error_stack.rstrip())
+            sys.stdout.flush()
             return True
         except Exception as e:
             print(f"Error writing to console: {e}")

@@ -147,6 +147,10 @@ Convenience functions for common configurations:
 #### Base Handler
 `LogHandler` - Abstract base for all handlers
 - `write(entries)` - Write log entries
+- `write_blocking(entries)` - Write and return without an event loop (default: runs `write` on a private
+  loop). Called inline for handlers with `writes_inline = True` (console, file) and at interpreter exit
+  for all handlers
+- `writes_inline` - `True` only for quick local writes; everything else is queued off the event loop
 - `flush()` - Flush buffered entries
 - `close()` - Clean up resources
 
@@ -289,7 +293,8 @@ await logger.info(
 ### Adding a New Handler
 
 1. Create a new handler class inheriting from `LogHandler` or `CloudHandler`
-2. Implement required methods: `write()`, `flush()`, `close()`
+2. Implement required methods: `write()`, `flush()`, `close()`. Optionally override `write_blocking()` with a
+   plain blocking write (used at interpreter exit); set `writes_inline = True` only for quick local writes
 3. Add to `handlers/__init__.py` exports
 4. Update `CrewLogger._setup_handlers()` to support it
 

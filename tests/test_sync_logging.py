@@ -64,15 +64,15 @@ def test_exception_sync_records_the_handled_exception(logger: CrewLogger, log_pa
     assert "boom-handled" in text
 
 
-def test_inside_a_running_loop_returns_at_once_and_flush_writes(
+def test_inside_a_running_loop_the_entry_is_written_when_the_call_returns(
     logger: CrewLogger, log_path
 ):
     async def run() -> None:
-        assert logger.info_sync("scheduled-write") is None
-        # Scheduled, not yet run: the loop has not had a turn.
-        assert "scheduled-write" not in _text(log_path)
+        assert logger.info_sync("written-in-loop") is None
+        # No await, no flush: the loop has not had a turn and the line is there.
+        assert "written-in-loop" in _text(log_path)
         await logger.flush()
-        assert "scheduled-write" in _text(log_path)
+        assert _text(log_path).count("written-in-loop") == 1
 
     asyncio.run(run())
 
@@ -99,16 +99,14 @@ def test_close_awaits_pending_sync_writes(logger: CrewLogger, log_path):
     asyncio.run(run())
 
 
-def test_an_exception_in_a_scheduled_write_is_reported(logger: CrewLogger, capsys):
+def test_a_bad_entry_in_a_loop_raises_to_the_caller(logger: CrewLogger):
     async def run() -> None:
-        # A level that is not a LogLevel makes the write itself raise.
-        logger.log_sync("not-a-level", "bad write")  # type: ignore[arg-type]
-        await logger.flush()
+        # A level that is not a LogLevel makes building the entry raise; the
+        # caller sees it, as it does with no loop running.
+        with pytest.raises(ValueError):
+            logger.log_sync("not-a-level", "bad write")  # type: ignore[arg-type]
 
     asyncio.run(run())
-    err = capsys.readouterr().err
-    assert "bad write" in err or "sync log write failed" in err
-    assert "sync log write failed" in err
 
 
 def test_no_asyncio_get_event_loop_in_the_package():
