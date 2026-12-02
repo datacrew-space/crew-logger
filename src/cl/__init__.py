@@ -67,10 +67,11 @@ from .decorators import LogDecoratorConfig, log_call, log_function_call
 from .handlers.http import HttpLogConfig, HttpLogHandler
 from .llm import LLMCall
 from .logger import CrewLogger, get_logger, set_global_logger
+from .redaction import register_sensitive_names
 from .safe import safe_log_config
 from .utils import extract_entity_from_args
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"
 
 __all__ = [
     "AWSCloudWatchLogConfig",
@@ -113,6 +114,7 @@ __all__ = [
     # Decorators and utilities
     "log_call",
     "log_function_call",
+    "register_sensitive_names",
     "safe_log_config",
     "set_global_logger",
 ]

@@ -297,8 +297,12 @@ logger.info("Operation completed")  # Missing await!
     sensitive_params=["password", "api_key", "token", "credit_card"]
 )
 async def authenticate(username: str, password: str):
-    pass  # password logged as "***"
+    pass  # password logged as "[REDACTED]"
 ```
+
+Values stored under names such as `api_key`, `token`, `password`, `authorization` or `cookie` are hidden
+automatically in `extra`, `metadata`, `http_details` and decorator parameters. Add project-specific names
+with `cl.register_sensitive_names("ssn")`. Free-text messages are not scanned.
 
 ### Don't Log Secrets
 

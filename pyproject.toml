@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cl"
-version = "1.6.0"
+version = "1.7.0"
 description = "A flexible logging library with support for cloud providers, multi-tenancy, and structured logging"
 readme = "README.md"
 requires-python = ">=3.8.1"
