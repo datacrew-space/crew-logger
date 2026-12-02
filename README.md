@@ -316,16 +316,18 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
 
 | Document | Description |
 |----------|-------------|
-| [USAGE.md](USAGE.md) | Longer usage guide |
-| [API_REFERENCE.md](API_REFERENCE.md) | API reference |
 | [docs/getting-started.md](docs/getting-started.md) | Step-by-step introduction |
+| [docs/usage.md](docs/usage.md) | Longer usage guide |
 | [docs/configuration.md](docs/configuration.md) | Every configuration option |
+| [docs/api-reference.md](docs/api-reference.md) | API reference |
 | [docs/best-practices.md](docs/best-practices.md) | Recommended patterns |
+| [docs/architecture.md](docs/architecture.md) | Design notes |
+| [docs/console-colors.md](docs/console-colors.md) | Console colours |
+| [docs/releasing.md](docs/releasing.md) | How releases work |
 | [examples/](examples/) | All example scripts |
-| [documentation/architecture.md](documentation/architecture.md) | Design notes |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
 
-For AI agents, a short reference is in [.ai/context.md](.ai/context.md).
+Coding agents working in this repository should read [AGENTS.md](AGENTS.md).
 
 ## License
 

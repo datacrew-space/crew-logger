@@ -787,15 +787,15 @@ Sends logs to Datadog.
 
 ### AWSCloudWatchHandler
 
-Sends logs to AWS CloudWatch (placeholder).
+Sends logs to AWS CloudWatch: not implemented. Constructing it raises `NotImplementedError`; `CrewLogger` catches that, prints a warning on stderr and continues without the handler.
 
 ### GCPLoggingHandler
 
-Sends logs to Google Cloud Logging (placeholder).
+Sends logs to Google Cloud Logging: not implemented. Constructing it raises `NotImplementedError`; `CrewLogger` catches that, prints a warning on stderr and continues without the handler.
 
 ### AzureLogAnalyticsHandler
 
-Sends logs to Azure Log Analytics (placeholder).
+Sends logs to Azure Log Analytics: not implemented. Constructing it raises `NotImplementedError`; `CrewLogger` catches that, prints a warning on stderr and continues without the handler.
 
 ---
 
@@ -872,6 +872,6 @@ Extract entity information from function arguments.
 
 ## See Also
 
-- [Usage Guide](./USAGE.md) - Comprehensive usage examples
-- [Examples](./examples/) - Working example scripts
-- [AI Agent Guide](./.ai/context.md) - Quick reference for AI agents
+- [Usage Guide](./usage.md) - Comprehensive usage examples
+- [Examples](../examples/) - Working example scripts
+- [Getting Started](./getting-started.md) - Imports and a first logger

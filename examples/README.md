@@ -151,6 +151,6 @@ async def process_data(data_id: str):
 
 ## See Also
 
-- [USAGE.md](../USAGE.md) - Comprehensive usage guide
-- [API_REFERENCE.md](../API_REFERENCE.md) - Complete API documentation
-- [.ai/context.md](../.ai/context.md) - Quick reference for AI agents
+- [Usage guide](../docs/usage.md) - Comprehensive usage guide
+- [API reference](../docs/api-reference.md) - Complete API documentation
+- [Getting started](../docs/getting-started.md) - Imports and a first logger

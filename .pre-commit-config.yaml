@@ -51,7 +51,9 @@ repos:
           - .secrets.baseline
           - --exclude-lines
           - '^\s*(-\s*)?(uses|tooling-ref|rev):\s*\S*[0-9a-f]{40}'
-        exclude: '(^|/)(uv\.lock|\.secrets\.baseline)$'
+        # release-please-config.json holds `bootstrap-sha`, a public commit id the entropy plugin flags;
+        # remove it from this list when that key is removed after the first release.
+        exclude: '(^|/)(uv\.lock|\.secrets\.baseline|release-please-config\.json)$'
   # uv-lock keeps uv.lock in step with pyproject.toml. Delete this block in a repository without a
   # lockfile. For a project below the root, set BOTH of these on the hook, because the hook's default
   # `files` only matches the root:  args: [--directory, path/to/project]
