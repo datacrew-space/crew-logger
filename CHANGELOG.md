@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Documentation only; no code change in `src/`.
+
+- Rewrote the README: install from source, quick start, output chooser, decorators, secret hiding and its
+  limits, configuration, LLM logging, TypeScript status. It no longer lists AWS, GCP and Azure as
+  supported (they are not implemented).
+- New examples with tests: `print_to_console.py`, `csv_handler.py`, `api_handler.py`
+  (plus `demo_activity_server.py`). The CSV sample keeps every field (error, trace id, and an `extra` JSON
+  column for the rest) and defuses formulas after leading whitespace. The API sample retries only
+  retryable failures and sends a stable `Idempotency-Key` per batch.
+- Build: `pip install .` now works on Python 3.8 (setuptools >= 64, license metadata in the older form;
+  LICENSE is still in the wheel). The license is unchanged (MIT).
+
 ## 1.7.0
 
 Secrets are now hidden by name in everything crew-logger writes. Name based only: no value-pattern detection.
