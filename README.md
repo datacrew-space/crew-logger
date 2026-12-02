@@ -1,193 +1,335 @@
-# CrewLogger
+# crew-logger
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.8.1+](https://img.shields.io/badge/python-3.8.1+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A flexible, async-first structured logging library for Python with support for multiple handlers, cloud providers, distributed tracing, and multi-tenancy.
+Structured, async-first logging for Python services. You log a message plus named fields; crew-logger
+adds a timestamp, level, trace ids and the app name, hides secrets by name, and writes one JSON (or
+text) record to the places you choose: the console, a file, an HTTP endpoint, Datadog, LangSmith, or a
+handler you write in twenty lines.
 
-## Features
+**Who it is for:** teams that run Python services (APIs, workers, agents) and want every log line to be
+a queryable record, with secrets kept out of it by default, and one way to send those records to more
+than one place.
 
-- **Async-first design** - Non-blocking logging for high-performance applications
-- **Structured logging** - JSON-based logs with entities, actions, and context
-- **Multiple handlers** - Console, file, and cloud output simultaneously
-- **Cloud integrations** - Datadog, AWS CloudWatch, GCP, Azure support
-- **LangSmith observability** - Stream structured logs alongside LangChain traces
-- **Distributed tracing** - Built-in correlation with trace/span IDs
-- **Decorator logging** - Automatic function entry/exit logging with `@log_call`
-- **Multi-tenant support** - Tenant context for SaaS applications
-- **Colored console output** - ANSI colors for better visibility
+**What it is not:** a drop-in replacement for the standard `logging` module (there is no `logging`
+bridge), and not a log server. The package name and the import name are both `cl`.
 
-## Installation
+| | |
+|---|---|
+| Version | 1.7.0 |
+| Python | 3.8.1 or newer (builds and installs on 3.8; CI runs 3.13) |
+| Required packages | `pydantic`, `typing-extensions`, `requests` |
+| License | MIT |
 
-> The distribution is named `cl` (import name `cl`). The name `cl` on PyPI belongs to
-> an unrelated project, so `pip install cl` does **not** install this library: install it
-> from source as shown below.
+## Install
+
+crew-logger is **not published to PyPI**. The name `cl` on PyPI is an unrelated project, so
+`pip install cl` installs the wrong thing. Install from source:
 
 ```bash
-pip install "git+https://github.com/datacrew-space/crew-logger"
+# From a clone of this repository:
+git clone https://github.com/datacrew-space/crew-logger
+cd crew-logger
+pip install .                 # or: uv pip install .
+pip install ".[llm]"          # optional: httpx transport for LLM call logging
+pip install ".[datadog]"      # optional: Datadog handler
+pip install ".[langsmith]"    # optional: LangSmith handler
 
-# With Datadog support
-pip install "cl[datadog] @ git+https://github.com/datacrew-space/crew-logger"
-
-# With LangSmith support
-pip install "cl[langsmith] @ git+https://github.com/datacrew-space/crew-logger"
-
-# With all extras
-pip install "cl[all] @ git+https://github.com/datacrew-space/crew-logger"
+# Or straight from Git, if your Git credentials can read the repository:
+pip install "cl @ git+https://github.com/datacrew-space/crew-logger"
+pip install "cl[llm] @ git+https://github.com/datacrew-space/crew-logger"
 ```
 
-## TypeScript
+Check that it worked:
 
-`ts/` holds `crew-logger-ts`, a dependency-free TypeScript sibling that writes the same
-Datadog-shaped record and propagates a `trace_id` between browser and backend. It is not published
-to a registry; see [ts/README.md](./ts/README.md).
+```bash
+python -c "import cl; print(cl.__version__)"
+```
 
-## Quick Start
+## Quick start (60 seconds)
 
 ```python
 import asyncio
-from cl import CrewLogger, ConsoleLogConfig, LogLevel
+
+from cl import ConsoleLogConfig, CrewLogger, LogLevel
+
 
 async def main():
-    config = ConsoleLogConfig(level=LogLevel.INFO)
-    logger = CrewLogger(config, "my_app")
+    logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO, format="text"), "my_app")
 
-    await logger.info("Application started")
-    await logger.warning("This is a warning")
-    await logger.error("Something went wrong")
+    await logger.info("order paid", action="charge", user="u-42", duration_ms=130)
+    await logger.warning("card nearly expired", user="u-42")
+    await logger.error("payment failed", error="card declined")
 
-    await logger.close()
+    await logger.close()  # flushes anything still buffered
+
 
 asyncio.run(main())
 ```
 
-## Logging from synchronous code
+It prints one colored line per call:
 
-Async code keeps `await logger.info(...)`. Use the `_sync` methods only in sync
-code: `log_sync`, `debug_sync`, `info_sync`, `warning_sync`, `error_sync`,
-`exception_sync` and `critical_sync`. They take the same arguments as the async
-methods and return `None`. Calling the async methods without `await` creates a
-coroutine that never runs and logs nothing.
-
-With no running loop the entry is written before the call returns. When called
-from a sync function inside a running loop, the write is scheduled without
-blocking, and `await logger.flush()` or `await logger.close()` waits for it. A
-failed scheduled write is reported on stderr.
-
-## Using the Decorator
-
-```python
-from cl import log_call
-
-@log_call(action_name="process", include_params=True)
-async def process_data(data_id: str):
-    # Automatically logs entry, exit, duration, and errors
-    return {"status": "processed"}
+```text
+[2026-12-02T15:11:12.824805Z] INFO crew_logger.my_app: order paid
+[2026-12-02T15:11:12.825621Z] WARNING crew_logger.my_app: card nearly expired
+[2026-12-02T15:11:12.826108Z] ERROR crew_logger.my_app: payment failed | error=card declined
 ```
 
-## Structured Logging with Context
+Things to know on day one:
+
+- Every log method is a coroutine: `await logger.info(...)`. In plain synchronous code use
+  `logger.info_sync(...)` (also `debug_sync`, `warning_sync`, `error_sync`, `exception_sync`,
+  `critical_sync`, `log_sync`). Calling an async method without `await` logs nothing.
+- Extra keyword arguments become fields in the record (under `extra`). Use them for context instead of
+  building a long message string.
+- Entries are buffered and written in batches. Call `await logger.close()` (or `flush()`) before the
+  program exits, or the last entries can be lost.
+- The app name is prefixed: `my_app` is recorded as `crew_logger.my_app`.
+- `format="json"` (the default) prints the full record as JSON. `format="text"` prints the message line
+  (and the error text) only, so fields passed as keyword arguments are not shown there.
+
+## Choose an output
+
+| You want to... | Use | Runnable sample |
+|---|---|---|
+| See logs while developing, or move away from `print()` | `ConsoleLogConfig` (text or JSON) | [examples/print_to_console.py](examples/print_to_console.py) |
+| Keep a plain file | `create_file_config("logs/app.log")`, or both outputs with `create_console_file_config(...)` | [examples/custom_handlers.py](examples/custom_handlers.py) |
+| Open the logs in a spreadsheet | A small custom handler built on `LogHandler` | [examples/csv_handler.py](examples/csv_handler.py) |
+| Send logs to a service over HTTP, such as an activity log | `HttpLogHandler` | [examples/api_handler.py](examples/api_handler.py) |
+| Send logs to Datadog or LangSmith | `create_console_datadog_config(...)`, `create_console_langsmith_config(...)` (extras `datadog`, `langsmith`) | [examples/example_datadog_simple.py](examples/example_datadog_simple.py) |
+
+AWS CloudWatch, Google Cloud Logging and Azure Log Analytics have config classes but are **not
+implemented**: building a logger for one prints a warning on stderr and that output is skipped. The
+Datadog and LangSmith handlers are not run against the live services by this repository's tests.
+
+The print, CSV and HTTP samples are small, run with only crew-logger installed, and each has a test in
+[tests/test_examples.py](tests/test_examples.py). Each one logs a fake `api_key` and shows it written as
+`[REDACTED]`.
+
+### A handler is a small class
+
+Anything that can take a batch of entries is a handler. This one prints a line per entry:
 
 ```python
-from cl import LogEntity
+import asyncio
+from typing import List
 
-entity = LogEntity(type="dataset", id="ds_123", name="Sales Data")
+from cl import ConsoleLogConfig, CrewLogger, LogEntry, MultiHandlerLogConfig
+from cl.handlers.base import LogHandler
 
-await logger.info(
-    "Dataset processed",
-    entity=entity,
-    action="process_dataset",
-    duration_ms=1500,
-    extra={"rows": 10000}
+
+class OneLineHandler(LogHandler):
+    async def write(self, entries: List[LogEntry]) -> bool:
+        for entry in entries:
+            print(entry.level.value, entry.message)
+        return True  # True means the batch was written
+
+    async def flush(self) -> bool:
+        return True
+
+
+async def main():
+    # handlers=[] starts a logger with no built-in output; then add your own.
+    logger = CrewLogger(MultiHandlerLogConfig(handlers=[]), "my_app")
+    logger.handlers.append(OneLineHandler(ConsoleLogConfig()))
+    await logger.info("hello from a custom handler")
+    await logger.close()
+
+
+asyncio.run(main())
+```
+
+If a handler raises, the logger reports it on stderr and carries on; a handler that returns `False` is
+counted as failed. Either way a broken log destination does not crash your app, and the failed batch is
+**dropped**, not queued for later. The [CSV](examples/csv_handler.py) and [HTTP](examples/api_handler.py)
+samples show a file writer that drops no field and a network writer that retries only timeouts, connection
+errors, 429 and 5xx (never other 4xx), sends one `Idempotency-Key` per batch, and can block a log call for up to
+attempts x timeout plus backoff. The key only prevents duplicates if the server honours it; without that, a
+retry after a timeout can store a batch twice.
+
+## Decorators
+
+`@log_call` writes one record when the function finishes: its duration, `success` or `error`, and the
+exception if one was raised (the exception is re-raised). It works on sync and async functions.
+
+```python
+import asyncio
+
+from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call, set_global_logger
+
+logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "my_app")
+set_global_logger(logger)  # the decorator logs to the global logger unless given one
+
+
+@log_call(action_name="charge", include_params=True)
+async def charge(*, order_id, api_key):
+    return {"status": "ok"}
+
+
+async def main():
+    await charge(order_id="A-1", api_key="demo-key-not-real-123")
+    await logger.close()  # without this the record can stay in the buffer
+
+
+asyncio.run(main())
+```
+
+- `include_params=True` adds the function's **keyword** arguments to `extra.parameters`. Positional
+  arguments are not recorded. Secret-looking names are `[REDACTED]`, and values that are not strings or
+  numbers appear as their type name (`<dict>`).
+- Pass `logger=...` to use a specific logger, or `logger_getter=...` to look one up at call time.
+- Without `set_global_logger`, `get_logger()` creates a default logger that writes to the console and to
+  `/logs/cl.log` (change the path with the `CL_DEFAULT_LOG_PATH` environment variable). If that file
+  cannot be created, the file output is skipped with a warning.
+- For routes that handle prompts, bodies or signed URLs, pass `config=safe_log_config()` (from `cl`):
+  it records only the method, a URL with the query removed, and the status code.
+
+## Secret hiding, and its limits
+
+Since 1.7.0 crew-logger replaces a value with `[REDACTED]` when the **name** it is stored under looks
+like a credential. Matching ignores case, `_`, `-`, spaces and camelCase, so `api_key`, `X-API-Key` and
+`openaiApiKey` all match. It covers API keys, tokens, secrets, passwords, authorization and cookie
+headers, private keys, credentials and connection strings. Counters such as `total_tokens` and names
+such as `key`, `session_id` and `author` are kept.
+
+```python
+import asyncio
+
+from cl import ConsoleLogConfig, CrewLogger, register_sensitive_names
+
+
+async def main():
+    logger = CrewLogger(ConsoleLogConfig(), "my_app")
+    register_sensitive_names("ssn")  # add your own names; the defaults cannot be turned off
+
+    fake = "not-a-real-value"
+    await logger.info("signed in", api_key=fake, ssn=fake, plan="pro")
+    # the record has: "extra": {"api_key": "[REDACTED]", "ssn": "[REDACTED]", "plan": "pro"}
+
+    await logger.close()
+
+
+asyncio.run(main())
+```
+
+It applies to `extra`, `metadata`, the entity, the error, HTTP details, decorator parameters and every
+built-in handler. A handler you write is covered too if it builds its output from `entry.to_dict()`, as
+the samples do.
+
+What it does **not** do (the full list is in [SECURITY.md](SECURITY.md)):
+
+- It never looks at what a value looks like. A secret inside a message
+  (`logger.info(f"key is {key}")`) or inside exception text is written as is. Pass it as a named field
+  instead.
+- It does not catch bodies that are neither JSON nor form-encoded, or URL query names that are not on
+  its list.
+- A value stored under a name that does not look like a credential (`note="<a token>"`) is not hidden.
+- The TypeScript package has no redaction.
+
+## Configuration
+
+Build a config object, then pass it to `CrewLogger(config, "app_name")`.
+
+```python
+from cl import ConsoleLogConfig, LogLevel, create_console_file_config
+
+console_only = ConsoleLogConfig(
+    level=LogLevel.INFO,        # DEBUG, INFO, WARNING, ERROR, CRITICAL
+    format="json",              # "json" or "text"
+    pretty_print=False,         # indent the JSON for reading
+    batch_size=100,             # write after this many buffered entries
+    flush_interval=30,          # or every this many seconds
+    max_buffer_size=1000,       # flush early past this size
+    correlation_enabled=True,   # attach trace and span ids
+    include_traceback=True,     # include stack traces on errors
 )
-```
 
-## Multi-Handler Configuration
-
-```python
-from cl import create_console_file_config
-
-config = create_console_file_config(
+console_and_file = create_console_file_config(
     file_path="logs/app.log",
     level=LogLevel.INFO,
-    pretty_print=True
+    pretty_print=False,
 )
-logger = CrewLogger(config, "my_app")
 ```
 
-## Documentation
+Other helpers: `create_console_config`, `create_file_config`, `create_console_datadog_config`,
+`create_console_langsmith_config`, and `build_config` / `MultiHandlerLogConfig` to combine outputs. Each
+output can have its own level. See [docs/configuration.md](docs/configuration.md) for every option.
+
+Context you can attach to a call: `user=`, `action=`, `duration_ms=`, `status=`,
+`entity=LogEntity(type="dataset", id="ds_1", name="Sales")`, `error=` or `exc_info=True`, and
+`metadata={...}` for your own payload. `logger.start_request()` starts a trace; entries logged
+afterwards carry its `trace_id`.
+
+Known limitation in 1.7.0: a record's `timestamp` ends in `Z` but holds the machine's **local** time,
+not UTC. Treat it as local time until that is fixed.
+
+## LLM logging
+
+`LLMCall` writes one safe record per LLM call: model, endpoint, token counts, finish reason, timing and
+status. It never reads message text, tool arguments, headers or API keys.
+
+```python
+import asyncio
+
+from cl import ConsoleLogConfig, CrewLogger, LLMCall
+
+
+async def main():
+    logger = CrewLogger(ConsoleLogConfig(), "agent")
+    request = {"model": "demo-model", "messages": [{"role": "user", "content": "hi"}]}
+
+    async with LLMCall(logger, source="demo", request=request) as call:
+        response = {"model": "demo-model", "usage": {"total_tokens": 3}}  # your client call
+        call.observe(response)  # records usage, finish reason, resolved model
+
+    await logger.close()
+
+
+asyncio.run(main())
+```
+
+The record lives under `metadata["llm"]`. For code that makes or serves LLM requests there are two
+drop-ins with no call-site changes: `cl.llm_httpx.LLMLoggingTransport` (and an async variant) for
+`httpx` and the `openai` SDK, and `cl.llm_asgi.LLMLoggingMiddleware` for any ASGI app. The httpx
+transport needs the `llm` extra. Streaming responses are handled. Details are in the module docstrings
+of `cl.llm`, `cl.llm_httpx` and `cl.llm_asgi`.
+
+## TypeScript package
+
+[`ts/`](ts/) holds `crew-logger-ts` (version 0.1.1), a dependency-free TypeScript sibling that writes
+the same Datadog-shaped record and passes a `trace_id` between browser and backend. It is **not
+published to any registry**; build it from source, see [ts/README.md](ts/README.md). It has no
+redaction.
+
+## Development
+
+```bash
+uv sync
+uv run pytest tests/
+uv run ruff check .
+uv run ruff format --check .
+cd ts && npm ci && npm test
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
+[SECURITY.md](SECURITY.md).
+
+## More documentation
 
 | Document | Description |
 |----------|-------------|
-| [USAGE.md](./USAGE.md) | Comprehensive usage guide |
-| [API_REFERENCE.md](./API_REFERENCE.md) | Complete API documentation |
-| [docs/getting-started.md](./docs/getting-started.md) | Step-by-step introduction |
-| [docs/configuration.md](./docs/configuration.md) | Configuration options |
-| [docs/best-practices.md](./docs/best-practices.md) | Recommended patterns |
-| [examples/](./examples/) | Working example scripts |
+| [USAGE.md](USAGE.md) | Longer usage guide |
+| [API_REFERENCE.md](API_REFERENCE.md) | API reference |
+| [docs/getting-started.md](docs/getting-started.md) | Step-by-step introduction |
+| [docs/configuration.md](docs/configuration.md) | Every configuration option |
+| [docs/best-practices.md](docs/best-practices.md) | Recommended patterns |
+| [examples/](examples/) | All example scripts |
+| [documentation/architecture.md](documentation/architecture.md) | Design notes |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes |
 
-### For AI Agents
-
-See [.ai/context.md](./.ai/context.md) for a quick reference guide optimized for AI agents.
-
-## Key Components
-
-| Component | Import | Description |
-|-----------|--------|-------------|
-| `CrewLogger` | `from cl import CrewLogger` | Main logger class |
-| `ConsoleLogConfig` | `from cl import ConsoleLogConfig` | Console configuration |
-| `LogLevel` | `from cl import LogLevel` | Log levels (DEBUG, INFO, etc.) |
-| `LogEntity` | `from cl import LogEntity` | Entity context for logs |
-| `HTTPDetails` | `from cl import HTTPDetails` | HTTP request details |
-| `log_call` | `from cl import log_call` | Function logging decorator |
-| `get_logger` | `from cl import get_logger` | Get global logger |
-| `correlation_manager` | `from cl import correlation_manager` | Distributed tracing |
-
-## Log Levels
-
-```python
-LogLevel.DEBUG      # Detailed debugging information
-LogLevel.INFO       # General informational messages
-LogLevel.WARNING    # Warning messages for potential issues
-LogLevel.ERROR      # Error messages for failures
-LogLevel.CRITICAL   # Critical errors requiring immediate attention
-```
-
-## Cloud Integrations
-
-### Datadog
-
-```python
-from cl import create_console_datadog_config
-
-config = create_console_datadog_config(
-    datadog_api_key="your-api-key",
-    datadog_service="my-service",
-    datadog_env="production"
-)
-```
-
-### LangSmith
-
-```python
-from cl import create_console_langsmith_config
-
-config = create_console_langsmith_config(
-    api_key="your-langsmith-api-key",
-    project_name="observability",
-    tags=["cl", "staging"]
-)
-
-logger = CrewLogger(config, "my_app")
-```
-
-## Architecture
-
-See [documentation/architecture.md](./documentation/architecture.md) for design details.
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+For AI agents, a short reference is in [.ai/context.md](.ai/context.md).
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+MIT. See [LICENSE](LICENSE).
