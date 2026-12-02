@@ -5,17 +5,20 @@
 # Runner: GitHub-hosted only. Pull requests from forks run code the maintainers have not reviewed, so
 # this repository never uses a self-hosted runner and has no runner variable. No secrets are used.
 # Do not add `pull_request_target`: it would give fork code a token.
-# There is no publish or release workflow in this repository.
+# There is no publish workflow in this repository; release.yml only tags and creates a GitHub release.
+# pr-title.yml is a separate workflow: it runs on pull requests only, so it is not part of `ci-ok`.
 name: CI
 
 on:
+  # No `branches` filter on pull_request: a stacked PR (whose base is another PR branch) must also get
+  # `ci-ok`, or a required check that never reports blocks it.
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -23,12 +26,33 @@ permissions:
 
 jobs:
   python:
-    uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@6d2642bcce4a33b3364f8f539cf94b674726b4c2
+    uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@2e0b703b3d288b8581bcaea45fafd8a28b666581
     with:
       runs-on: '"ubuntu-latest"'
       python-version: "3.13"
-      tooling-ref: 6d2642bcce4a33b3364f8f539cf94b674726b4c2
+      tooling-ref: 2e0b703b3d288b8581bcaea45fafd8a28b666581
       pytest-args: tests/ -q --tb=short
+      # Local-only hook: commit-identity checks the identity git would commit as, which a CI runner
+      # does not have.
+      skip-hooks: commit-identity
+
+  # The package supports Python 3.8.1 and newer (pyproject.toml), but the shared job above runs 3.13
+  # only. This job runs the same tests on the floor version, with the locked environment. Same
+  # SHA-pinned setup-uv and uv version as the shared workflow.
+  test-py38:
+    name: test (python 3.8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.7"
+          python-version: "3.8"
+          enable-cache: true
+      - run: uv run --locked python -m pytest tests/ -q --tb=short
 
   # crew-logger-ts: type-level and unit tests, then the build. Actions are pinned to the same commit
   # SHAs the shared workflow uses.
@@ -52,28 +76,24 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The single required status check. `if: always()` so a skipped gate never counts as a pass, and
-  # only the result `success` counts as green: failure, cancelled and skipped all fail the gate.
+  # The single required status check. It lives in the caller, so the check name stays `ci-ok`.
+  # `if: always()` runs it even when a needed job failed, where a skipped gate would count as a pass
+  # for branch protection. `failure` and `cancelled` fail it; a job skipped on purpose does not. There
+  # is no hand-kept list: it reads every job in `needs`.
   ci-ok:
     name: ci-ok
-    needs: [python, ts]
+    needs:
+      - python
+      - test-py38
+      - ts
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every needed job succeeded
+      - name: Fail if any needed job failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         env:
-          RESULTS: |
-            python=${{ needs.python.result }}
-            ts=${{ needs.ts.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          bad=""
-          while IFS='=' read -r job result; do
-            [ -z "$job" ] && continue
-            [ "$result" = "success" ] || bad="$bad $job($result)"
-          done <<<"$RESULTS"
-          if [ -n "$bad" ]; then
-            echo "::error::Not green:${bad}"
-            exit 1
-          fi
-          echo "All needed jobs succeeded."
+          echo "::error::A needed job did not pass. Results: $NEEDS"
+          exit 1
