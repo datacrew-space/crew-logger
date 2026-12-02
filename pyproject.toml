@@ -1,0 +1,85 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cl"
+version = "1.6.0"
+description = "A flexible logging library with support for cloud providers, multi-tenancy, and structured logging"
+readme = "README.md"
+requires-python = ">=3.8.1"
+license = "MIT"
+keywords = ["logging", "datadog", "cloud", "observability", "structured-logging"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Logging",
+]
+dependencies = [
+    "pydantic",
+    "typing-extensions",
+    "requests"
+]
+
+[project.optional-dependencies]
+dev = [
+    "jupyter",
+    "pytest",
+    "pytest-cov",
+    "ruff==0.17.6",
+    "mypy",
+    "bandit",
+    "pre-commit",
+    "pylint",
+]
+datadog = [
+    "datadog-api-client>=2.0.0",
+]
+langsmith = [
+    "langsmith>=0.1.144,<0.2.0",
+]
+llm = [
+    "httpx>=0.24",
+]
+all = [
+    "cl[dev,datadog,langsmith,llm]",
+]
+
+[dependency-groups]
+# Used by `uv sync` in CI. The `dev` extra above is the full local toolbox.
+dev = [
+    "pytest",
+    "ruff==0.17.6",
+    "httpx>=0.24",
+]
+
+[project.urls]
+Homepage = "https://github.com/datacrew-space/crew-logger"
+Repository = "https://github.com/datacrew-space/crew-logger"
+Issues = "https://github.com/datacrew-space/crew-logger/issues"
+
+# Lint and format rules live in ruff.toml (it extends the shared ruff-base.toml).
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = "cl.*"
+ignore_missing_imports = true
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["cl*"]

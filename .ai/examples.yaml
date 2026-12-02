@@ -1,0 +1,37 @@
+examples:
+  - name: minimal_console_logger
+    description: Create a basic console logger and emit a single structured message.
+    code: |
+      import asyncio
+      from cl import CrewLogger, ConsoleLogConfig, LogLevel
+
+      async def main():
+          config = ConsoleLogConfig(level=LogLevel.INFO)
+          logger = CrewLogger(config, "my_app")
+          await logger.info("Application started", action="startup")
+          await logger.close()
+
+      asyncio.run(main())
+
+  - name: entity_logging
+    description: Attach entity metadata to a structured log event.
+    code: |
+      from cl import LogEntity
+
+      entity = LogEntity(type="dataset", id="ds_123", name="Sales Data")
+      await logger.info(
+          "Dataset processed",
+          entity=entity,
+          action="process_dataset",
+          duration_ms=1500,
+          extra={"rows": 10000},
+      )
+
+  - name: decorator_logging
+    description: Automatically log function entry, exit, duration, and errors.
+    code: |
+      from cl import log_call
+
+      @log_call(action_name="process_order", include_params=True)
+      async def process_order(order_id: str):
+          return {"status": "completed", "order_id": order_id}

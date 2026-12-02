@@ -1,0 +1,44 @@
+# Repository ruff rules. Ruff discovers this file; it extends the shared base copy.
+# Never write `select =` here: it would replace the base rule set. Add rules with `extend-select`.
+extend = "ruff-base.toml"
+
+# This package supports Python 3.8.1 and newer, so the base's py313 target and 120-column width are
+# overridden here. Changing either would rewrite most of the source (and any `X | Y` syntax would break
+# 3.8). Lift when: the supported Python floor is raised.
+target-version = "py38"
+line-length = 88
+extend-exclude = ["examples/**/*.py"]
+
+[format]
+exclude = ["*.md"]
+
+[lint]
+# The rules this package has always been linted with, on top of the base. Pinned as one explicit list.
+extend-select = [
+    "E", "W", "N", "B", "SIM", "RET", "C4", "PIE", "ARG", "ERA", "C90", "RUF",
+]
+ignore = ["E501", "UP006", "UP035"]
+
+[lint.mccabe]
+max-complexity = 12
+
+[lint.isort]
+combine-as-imports = true
+force-wrap-aliases = true
+split-on-trailing-comma = true
+
+# Grandfathered violations of the base rules. This table may only shrink: fix a file, then delete its
+# line. Each entry has a reason and a lift condition.
+[lint.extend-per-file-ignores]
+# T201 (print): the console handler writes log lines to stdout; that is its whole purpose. The
+# `print` in its error path (console.py:88) reports a failed console write before re-raising.
+# Lift when: the error-path print is replaced by a stderr write or a raised error with context.
+"src/cl/handlers/console.py" = ["T201"]
+# ASYNC230 (blocking `open` in an async function): the file handler appends with the built-in
+# `open` inside `async def write`. Changing it to a thread or aiofiles changes ordering and timing,
+# which a cleanup PR must test. Lift when: the write is moved off the event loop.
+"src/cl/handlers/file.py" = ["ASYNC230"]
+# TID251 (stdlib `logging`): the ASGI middleware reports a failed log write through a module-level
+# stdlib logger so a logging failure never breaks the request being relayed. A logger that logs
+# through itself would recurse. Lift when: that last-resort report goes through a non-recursive sink.
+"src/cl/llm_asgi.py" = ["TID251"]

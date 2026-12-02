@@ -1,0 +1,79 @@
+# Pull request and main CI. Python lint and tests come from the shared reusable workflow in
+# datacrew-space/ci-workflows, pinned to one reviewed commit SHA (`uses:` and `tooling-ref` must match).
+# The TypeScript package in ts/ has its own job below.
+#
+# Runner: GitHub-hosted only. Pull requests from forks run code the maintainers have not reviewed, so
+# this repository never uses a self-hosted runner and has no runner variable. No secrets are used.
+# Do not add `pull_request_target`: it would give fork code a token.
+# There is no publish or release workflow in this repository.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@6d2642bcce4a33b3364f8f539cf94b674726b4c2
+    with:
+      runs-on: '"ubuntu-latest"'
+      python-version: "3.13"
+      tooling-ref: 6d2642bcce4a33b3364f8f539cf94b674726b4c2
+      pytest-args: tests/ -q --tb=short
+
+  # crew-logger-ts: type-level and unit tests, then the build. Actions are pinned to the same commit
+  # SHAs the shared workflow uses.
+  ts:
+    name: TypeScript (crew-logger-ts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ts/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  # The single required status check. `if: always()` so a skipped gate never counts as a pass, and
+  # only the result `success` counts as green: failure, cancelled and skipped all fail the gate.
+  ci-ok:
+    name: ci-ok
+    needs: [python, ts]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: |
+            python=${{ needs.python.result }}
+            ts=${{ needs.ts.result }}
+        run: |
+          bad=""
+          while IFS='=' read -r job result; do
+            [ -z "$job" ] && continue
+            [ "$result" = "success" ] || bad="$bad $job($result)"
+          done <<<"$RESULTS"
+          if [ -n "$bad" ]; then
+            echo "::error::Not green:${bad}"
+            exit 1
+          fi
+          echo "All needed jobs succeeded."
