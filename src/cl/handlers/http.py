@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.client import HTTPException
 from typing import Any, Dict, List
 from urllib.request import (
@@ -30,7 +30,7 @@ class HttpLogConfig(LogConfig):
 
     output_mode: str = "cloud"
     endpoint_url: str = ""
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     service_name: str = "unknown"
     timeout_seconds: int = 5
 

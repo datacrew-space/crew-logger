@@ -5,7 +5,7 @@ import types
 import pytest
 
 from cl.client.enums import LogLevel
-from cl.client.exceptions import LogConfigError
+from cl.client.exceptions import LogConfigError, LogHandlerError
 from cl.client.models import LogEntry
 from cl.configs.cloud import LangSmithLogConfig
 from cl.handlers.cloud.langsmith import LangSmithHandler
@@ -52,3 +52,13 @@ def test_langsmith_handler_sends_events(monkeypatch):
     assert first_event["name"] == "demo_action"
     assert first_event["tags"] == ["base", "runtime"]
     assert first_event["extra"]["log_entry"]["extra"]["details"] == "payload"
+
+
+def test_missing_langsmith_hint_does_not_point_at_unrelated_pypi_package(monkeypatch):
+    # `cl` on PyPI is a different project, so the hint must not say `pip install cl[...]`.
+    monkeypatch.setitem(sys.modules, "langsmith", None)  # makes the import fail
+    with pytest.raises(LogHandlerError) as excinfo:
+        LangSmithHandler(LangSmithLogConfig(api_key="test-key"))
+    message = str(excinfo.value)
+    assert "pip install cl[" not in message
+    assert "git+https://github.com/datacrew-space/crew-logger" in message

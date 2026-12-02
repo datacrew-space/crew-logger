@@ -3,6 +3,11 @@
 crew-logger writes log records that may be sent to third-party services, so a flaw in how it redacts
 or ships data can leak information.
 
+Redaction applies only to: the decorator `sensitive_params` (for `parameters`), the header filter for
+`http_details`, and the opt-in `cl.llm`, `cl.llm_httpx`, `cl.llm_asgi` and `cl.safe` modules. Values you pass
+as `extra` or as context keyword arguments (for example `api_key=...`) are NOT redacted and are written
+verbatim to every handler, so never log secrets that way.
+
 ## Reporting a vulnerability
 
 Do not open a public issue or pull request for a suspected vulnerability. Report it privately through

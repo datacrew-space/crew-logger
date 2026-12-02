@@ -45,7 +45,7 @@ class LangSmithHandler(CloudHandler):
         except ModuleNotFoundError as exc:  # pragma: no cover - dependency hint
             raise LogHandlerError(
                 "LangSmith integration requires the optional 'langsmith' extra. "
-                "Install with `pip install cl[langsmith]`."
+                'Install with `pip install "cl[langsmith] @ git+https://github.com/datacrew-space/crew-logger"`.'
             ) from exc
 
         client_kwargs: Dict[str, Any] = {}

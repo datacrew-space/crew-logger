@@ -113,7 +113,7 @@ class AzureLogAnalyticsConfig(LogConfig):
         default_factory=lambda: os.getenv("AZURE_WORKSPACE_ID")
     )
     shared_key: Optional[str] = field(
-        default_factory=lambda: os.getenv("AZURE_SHARED_KEY")
+        default_factory=lambda: os.getenv("AZURE_SHARED_KEY"), repr=False
     )
     log_type: str = "crew_logger"
     output_mode: OutputMode = field(default="cloud", init=False)
@@ -181,7 +181,8 @@ class LangSmithLogConfig(LogConfig):
     api_key: Optional[str] = field(
         default_factory=lambda: (
             os.getenv("LANGCHAIN_API_KEY") or os.getenv("LANGSMITH_API_KEY")
-        )
+        ),
+        repr=False,
     )
     api_url: str = field(
         default_factory=lambda: (
