@@ -1,3 +1,4 @@
+import dataclasses
 import datetime as dt
 import json
 import uuid
@@ -5,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, Literal, Optional
 
+from ..redaction import REDACTED, WALK_ERRORS, redact, redact_body, redact_url
 from .enums import LogLevel
 
 # LogMethod type for HTTP methods
@@ -51,7 +53,43 @@ _RECOGNIZED_KWARGS = frozenset(
 )
 
 
-@dataclass
+# Headers that are dropped from the serialized record entirely (everything else is still
+# checked by name, see cl.redaction).
+_DROPPED_HEADER_NAMES = frozenset(
+    {
+        "authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+        "x-domo-authentication",
+        "x-domo-developer-token",
+    }
+)
+_HTTP_BODY_LIMITS = {"request_body": 8000, "response_body": 2000}
+
+
+def _redact_headers(headers: Any, drop: bool) -> Any:
+    """Headers with credential-like names hidden; ``drop`` omits the always-dropped ones."""
+    if not isinstance(headers, dict):
+        return redact(headers)
+    kept = {
+        k: v
+        for k, v in headers.items()
+        if not (drop and str(k).lower() in _DROPPED_HEADER_NAMES)
+    }
+    return redact(
+        {
+            k: (REDACTED if str(k).lower() in _DROPPED_HEADER_NAMES else v)
+            for k, v in kept.items()
+        }
+    )
+
+
+def _redact_http_url(url: Any) -> Any:
+    return redact_url(url) if isinstance(url, str) else redact(url)
+
+
+@dataclass(repr=False)
 class LogEntity:
     """Entity information for logging"""
 
@@ -76,8 +114,14 @@ class LogEntity:
             "additional_info": self.additional_info,
         }
 
+    def __repr__(self) -> str:
+        return (
+            f"LogEntity(type={self.type!r}, id={self.id!r}, name={self.name!r}, "
+            f"additional_info={redact(self.additional_info)!r})"
+        )
 
-@dataclass
+
+@dataclass(repr=False)
 class HTTPDetails:
     """HTTP request/response details"""
 
@@ -89,6 +133,21 @@ class HTTPDetails:
     response_size: Optional[int] = None
     request_body: Optional[Any] = None
     response_body: Optional[Any] = None
+
+    def __repr__(self) -> str:
+        """Repr with credential-like names hidden (headers, url, params and bodies)."""
+        fields = {
+            "method": self.method,
+            "url": _redact_http_url(self.url),
+            "status_code": self.status_code,
+            "headers": _redact_headers(self.headers, drop=False),
+            "params": redact(self.params),
+            "response_size": self.response_size,
+            "request_body": redact_body(self.request_body),
+            "response_body": redact_body(self.response_body),
+        }
+        inner = ", ".join(f"{k}={v!r}" for k, v in fields.items())
+        return f"HTTPDetails({inner})"
 
     @classmethod
     def from_kwargs(cls, kwargs: Dict[str, Any]) -> Optional["HTTPDetails"]:
@@ -324,7 +383,7 @@ class MultiTenant:
         return None
 
 
-@dataclass
+@dataclass(repr=False)
 class LogEntry:
     """Enhanced log entry with structured JSON format"""
 
@@ -405,7 +464,7 @@ class LogEntry:
 
         # Add entity (serialize if present)
         if self.entity:
-            result["entity"] = self.entity.to_dict()
+            result["entity"] = redact(self.entity.to_dict())
 
         # Add correlation (serialize if present)
         if self.correlation:
@@ -422,7 +481,7 @@ class LogEntry:
             result["session_id"] = self.session_id
 
         if self.error:
-            result["error"] = self.error
+            result["error"] = redact(self.error)
 
         # Add multi_tenant (serialize if present)
         if self.multi_tenant:
@@ -435,23 +494,38 @@ class LogEntry:
         # Add http_details (serialize if present) — use the sanitized snapshot
         # from ``_serialize_http_details`` so sensitive headers never leak.
         if self.http_details:
-            serialized_http = self._serialize_http_details()
+            try:
+                serialized_http = self._serialize_http_details()
+            except WALK_ERRORS:
+                # Fail closed: drop the value, keep the event.
+                serialized_http = REDACTED
             if serialized_http:
                 result["http_details"] = serialized_http
 
         # Add extra (only if not empty)
         if self.extra:
-            result["extra"] = self.extra
+            result["extra"] = redact(self.extra)
 
         # Add metadata (only if not empty) — own key, separate from extra
         if self.metadata:
-            result["metadata"] = self.metadata
+            result["metadata"] = redact(self.metadata)
 
         # Add color (only if specified)
         if self.color:
             result["color"] = self.color
 
         return result
+
+    def __repr__(self) -> str:
+        """Repr with credential-like names hidden in the free-form fields."""
+        shown = {"extra", "metadata", "error"}
+        parts = []
+        for f in dataclasses.fields(self):
+            value = getattr(self, f.name)
+            if f.name in shown:
+                value = redact(value)
+            parts.append(f"{f.name}={value!r}")
+        return f"LogEntry({', '.join(parts)})"
 
     def to_json(self) -> str:
         """Convert to JSON string"""
@@ -543,7 +617,7 @@ class LogEntry:
             http_details_dict["method"] = self.http_details.method
 
         if self.http_details.url:
-            http_details_dict["url"] = self.http_details.url
+            http_details_dict["url"] = _redact_http_url(self.http_details.url)
 
         if self.http_details.status_code is not None:
             http_details_dict["status_code"] = self.http_details.status_code
@@ -552,24 +626,12 @@ class LogEntry:
             http_details_dict["response_size"] = self.http_details.response_size
 
         if self.http_details.headers:
-            # Only include important headers, not sensitive ones
-            _sensitive_header_names = {
-                "authorization",
-                "cookie",
-                "set-cookie",
-                "x-api-key",
-                "x-domo-authentication",
-                "x-domo-developer-token",
-            }
-            safe_headers = {}
-            for k, v in self.http_details.headers.items():
-                if k.lower() not in _sensitive_header_names:
-                    safe_headers[k] = v
+            safe_headers = _redact_headers(self.http_details.headers, drop=True)
             if safe_headers:
                 http_details_dict["headers"] = safe_headers
 
         if self.http_details.params:
-            http_details_dict["params"] = self.http_details.params
+            http_details_dict["params"] = redact(self.http_details.params)
 
         def _truncate_http_body(val: Any, max_len: int) -> Any:
             if val is None:
@@ -586,14 +648,12 @@ class LogEntry:
                 return encoded[:max_len] + "..."
             return val
 
-        if self.http_details.request_body is not None:
-            http_details_dict["request_body"] = _truncate_http_body(
-                self.http_details.request_body, max_len=8000
-            )
-
-        if self.http_details.response_body is not None:
-            http_details_dict["response_body"] = _truncate_http_body(
-                self.http_details.response_body, max_len=2000
-            )
+        # Redact first, truncate second: a cut-off JSON body can no longer be parsed.
+        for name, limit in _HTTP_BODY_LIMITS.items():
+            body = getattr(self.http_details, name)
+            if body is not None:
+                http_details_dict[name] = _truncate_http_body(
+                    redact_body(body), max_len=limit
+                )
 
         return http_details_dict if http_details_dict else None

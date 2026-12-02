@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.7.0
+
+Secrets are now hidden by name in everything crew-logger writes. Name based only: no value-pattern detection.
+
+- New `cl.redaction` module (standard library only): case, separator and camelCase insensitive name
+  matching; recursion through dicts, lists, tuples, sets, dataclasses and pydantic models; JSON and form
+  bodies and URL userinfo, query and fragment; bounded depth, cycle safe, input never mutated; when an
+  ordinary error (AttributeError, TypeError, ValueError, ...) is raised while reading a value, that value is
+  replaced and the event is kept. Custom exception types raised by caller code can still propagate.
+- Also hidden: `api_keys` style plurals, `client_key`, `app_key`, `consumer_key`, `subscription_key`,
+  `ssh_key`, `auth`, `auth_header`, `token_value`, `cred`/`creds`. A parameter named `auth` is now hidden
+  instead of logged as `<TypeName>`.
+- Applied in `LogEntry.to_dict` (`extra`, `metadata`, entity, error, `http_details`), the Datadog handler,
+  the `HTTPDetails`, `LogEntry` and `LogEntity` reprs, `DefaultResultProcessor` and `_sanitize_params`.
+- New `cl.register_sensitive_names(*names)`. A custom `sensitive_params` now adds to the defaults.
+- Behaviour change: `to_dict` returns lists for tuples and sets (JSON-equal).
+- Behaviour change: the Datadog handler now sends the redacted, length-capped bodies (`request_body` 8000,
+  `response_body` 2000 characters) instead of the full bodies.
+- Behaviour change: the decorator placeholder is `[REDACTED]` instead of `***`.
+- Token counts (`total_tokens`, ...) and `key`, `session_id`, `author` are still logged.
+- SECURITY.md lists what is still not covered (free-text messages, exception text).
+
 ## 1.6.0
 
 First public copy of the source. The Python package keeps the distribution and import name `cl` and

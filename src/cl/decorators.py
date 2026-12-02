@@ -20,6 +20,7 @@ from .client.extractors import (
 )
 from .client.models import LogEntry, LogLevel
 from .logger import _drive_emit, get_logger
+from .redaction import REDACTED, is_sensitive_name, redact
 
 
 class HTTPCallError(Exception):
@@ -104,14 +105,8 @@ class LogDecoratorConfig:
         self.result_processor = result_processor or DefaultResultProcessor()
 
         self.include_params = include_params
-        self.sensitive_params = sensitive_params or [
-            "password",
-            "token",
-            "auth_token",
-            "access_token",
-            "secret",
-            "api_key",
-        ]
+        # Custom names add to the defaults; they never replace them.
+        self.sensitive_params = _merge_sensitive_params(sensitive_params)
 
 
 def log_call(
@@ -243,7 +238,9 @@ def _create_log_call_decorator(
         if include_params:
             config.include_params = include_params
         if sensitive_params is not None:
-            config.sensitive_params = sensitive_params
+            config.sensitive_params = _merge_sensitive_params(
+                list(config.sensitive_params) + list(sensitive_params)
+            )
         if color is not None:
             config.color = color
 
@@ -264,15 +261,36 @@ def _create_log_call_decorator(
     return async_wrapper if is_coro else sync_wrapper
 
 
+_DEFAULT_SENSITIVE_PARAMS = (
+    "password",
+    "token",
+    "auth_token",
+    "access_token",
+    "secret",
+    "api_key",
+)
+
+
+def _merge_sensitive_params(custom: Optional[list]) -> list:
+    """The default names plus the caller's own, without duplicates."""
+    merged = list(_DEFAULT_SENSITIVE_PARAMS)
+    for name in custom or []:
+        if name not in merged:
+            merged.append(name)
+    return merged
+
+
 def _sanitize_params(kwargs: dict, sensitive_params: list) -> dict:
     """Sanitize sensitive parameters for logging."""
     safe_kwargs = {}
     for k, v in kwargs.items():
-        if k in sensitive_params:
-            safe_kwargs[k] = "***"
+        if is_sensitive_name(k, sensitive_params):
+            safe_kwargs[k] = REDACTED
         elif k == "auth":
             safe_kwargs[k] = f"<{type(v).__name__}>"
-        elif isinstance(v, (str, int, float, bool)):
+        elif isinstance(v, str):
+            safe_kwargs[k] = str(redact(v, sensitive_params))
+        elif isinstance(v, (int, float, bool)):
             safe_kwargs[k] = str(v)
         elif v is None:
             safe_kwargs[k] = "None"
