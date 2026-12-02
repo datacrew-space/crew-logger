@@ -6,6 +6,7 @@ from typing import Any, List
 from ...client.enums import LogLevel
 from ...client.exceptions import LogHandlerError
 from ...client.models import LogEntry
+from ...redaction import redact
 from .base import CloudHandler
 
 
@@ -65,7 +66,7 @@ class DatadogHandler(CloudHandler):
         # Handle objects with to_dict method
         if hasattr(obj, "to_dict") and callable(obj.to_dict):
             try:
-                return self._safe_serialize(obj.to_dict())
+                return self._safe_serialize(redact(obj.to_dict()))
             # _safe_serialize's whole contract is that arbitrary caller objects
             # cannot break log emission; to_dict() is user code.
             except Exception:  # noqa: BLE001
@@ -74,7 +75,7 @@ class DatadogHandler(CloudHandler):
         # Handle objects with __dict__
         if hasattr(obj, "__dict__"):
             try:
-                return self._safe_serialize(obj.__dict__)
+                return self._safe_serialize(redact(obj.__dict__))
             except Exception:  # noqa: BLE001  # see above: arbitrary caller objects
                 return str(obj)
 
@@ -116,9 +117,12 @@ class DatadogHandler(CloudHandler):
                     "timestamp": entry.timestamp,
                 }
 
-                # Add structured data with safe serialization
+                # Every free-form field comes from the redacted snapshot, never from the
+                # raw entry.
+                snapshot = entry.to_dict()
+
                 if entry.entity:
-                    log_data["entity"] = self._safe_serialize(entry.entity)
+                    log_data["entity"] = self._safe_serialize(snapshot.get("entity"))
 
                 if entry.correlation:
                     log_data["correlation"] = {
@@ -134,7 +138,7 @@ class DatadogHandler(CloudHandler):
                     log_data["session_id"] = entry.session_id
 
                 if entry.error:
-                    log_data["error"] = self._safe_serialize(entry.error)
+                    log_data["error"] = self._safe_serialize(snapshot.get("error"))
 
                 if entry.multi_tenant:
                     log_data["multi_tenant"] = {
@@ -145,27 +149,28 @@ class DatadogHandler(CloudHandler):
                     }
 
                 if entry.http_details:
+                    http = snapshot.get("http_details")
+                    if not isinstance(http, dict):
+                        http = {}  # redaction failed closed: keep the event
+                    response_body = http.get("response_body")
                     log_data["http_details"] = {
                         "method": entry.http_details.method,
-                        "url": entry.http_details.url,
+                        "url": http.get("url"),
                         "status_code": entry.http_details.status_code,
-                        "params": self._safe_serialize(entry.http_details.params),
-                        "request_body": self._safe_serialize(
-                            entry.http_details.request_body
-                        ),
+                        "params": self._safe_serialize(http.get("params")),
+                        "request_body": self._safe_serialize(http.get("request_body")),
                         "response_body": (
-                            entry.http_details.response_body
+                            response_body
                             if isinstance(
-                                entry.http_details.response_body,
-                                (str, int, float, bool, type(None)),
+                                response_body, (str, int, float, bool, type(None))
                             )
-                            else str(entry.http_details.response_body)[:500]
+                            else str(response_body)[:500]
                         ),
                         "response_size": entry.http_details.response_size,
                     }
 
                 if entry.extra:
-                    log_data["extra"] = self._safe_serialize(entry.extra)
+                    log_data["extra"] = self._safe_serialize(snapshot.get("extra"))
 
                 logs_data.append(log_data)
 
