@@ -8,9 +8,13 @@ crew-logger has no CSV output, but a handler is a small class: subclass
 * writes a fixed header once (a new or empty file), never again when appending
 * opens the file with ``newline=""`` and uses the ``csv`` module, so commas,
   quotes and line breaks inside a message are quoted correctly
-* defuses spreadsheet formula injection: a text cell that starts with
-  ``=``, ``+``, ``-``, ``@``, a tab or a carriage return gets a leading ``'``
-  so Excel, Sheets and LibreOffice show it as text instead of running it
+* defuses spreadsheet formula injection: a text cell whose first non-blank
+  character is ``=``, ``+``, ``-`` or ``@`` (or that starts with a tab or a
+  carriage return) gets a leading ``'`` so Excel, Sheets and LibreOffice show
+  it as text instead of running it
+* drops no field: common ones have their own column, and everything else
+  (entity, metadata, extra, ids, HTTP details, ...) is folded into the last
+  column, ``extra``, as JSON
 * gets its rows from ``entry.to_dict()``, which is already redacted, so the fake
   API key below comes out as [REDACTED]
 
@@ -36,8 +40,8 @@ from cl.handlers.base import LogHandler
 # A made-up value. Never put a real key in an example.
 FAKE_API_KEY = "demo-key-not-real-123"  # pragma: allowlist secret
 
-# The columns of the file, in order. Anything else a caller logs goes into the
-# last column, "extra", as JSON.
+# The columns of the file, in order. Fields without a column of their own are
+# folded into the last one, "extra", as JSON, so nothing a caller logs is lost.
 COLUMNS = [
     "timestamp",
     "level",
@@ -45,22 +49,31 @@ COLUMNS = [
     "action",
     "user",
     "message",
+    "status",
     "duration_ms",
+    "trace_id",
+    "error",
     "extra",
 ]
 
-# A spreadsheet runs a cell as a formula when it starts with one of these.
-FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+# A spreadsheet runs a cell as a formula when its first character is one of
+# these. Leading blanks and line breaks are skipped by some programs, so they
+# are skipped here too before looking.
+FORMULA_PREFIXES = ("=", "+", "-", "@")
+LEADING_BLANKS = " \t\r\n"
 
 
 def safe_cell(value: Any) -> Any:
     """Return ``value`` ready for a spreadsheet cell.
 
-    Strings that could start a formula get a leading apostrophe. Numbers and
+    A string that could run as a formula gets a leading apostrophe. Numbers and
     None are returned unchanged (a real -5 in ``duration_ms`` must stay -5).
+    The apostrophe changes the stored text: readers should know it is there.
     """
-    if isinstance(value, str) and value.startswith(FORMULA_PREFIXES):
-        return "'" + value
+    if isinstance(value, str):
+        starts_blank = value.startswith(("\t", "\r"))
+        if starts_blank or value.lstrip(LEADING_BLANKS).startswith(FORMULA_PREFIXES):
+            return "'" + value
     return value
 
 
@@ -89,11 +102,16 @@ class CsvLogHandler(LogHandler):
 
     def _row(self, entry: LogEntry) -> List[Any]:
         doc = entry.to_dict()  # redacted: secret-looking names are [REDACTED]
-        extra = doc.get("extra") or {}
-        values = dict(doc)
-        values["extra"] = (
-            json.dumps(extra, sort_keys=True, default=str) if extra else ""
-        )
+        correlation = dict(doc.pop("correlation", None) or {})
+        values = {name: doc.pop(name, None) for name in COLUMNS[:-1] if name in doc}
+        values["trace_id"] = correlation.pop("trace_id", None)
+        if "error" in values:
+            values["error"] = json.dumps(values["error"], sort_keys=True, default=str)
+        # Everything left over goes into "extra" so no field is dropped.
+        if correlation:
+            doc["correlation"] = correlation
+        doc.pop("color", None)  # a console hint, not data
+        values["extra"] = json.dumps(doc, sort_keys=True, default=str) if doc else ""
         return [safe_cell(values.get(name)) for name in COLUMNS]
 
     async def write(self, entries: List[LogEntry]) -> bool:

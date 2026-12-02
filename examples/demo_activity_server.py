@@ -9,6 +9,12 @@ Failures can be scripted so the example can show retries and timeouts:
 * ``script`` is a list of status codes returned for the first requests that carry
   a valid token (for example ``[503, 503]`` fails twice, then succeeds)
 * ``delay_seconds`` makes every answer slow, to trigger the client timeout
+* ``delays`` is a list of delays for the first requests only (a slow first
+  answer, then fast ones)
+
+It honours the ``Idempotency-Key`` header: a batch whose key it has already
+stored is acknowledged again but not stored twice. Pass
+``honour_idempotency=False`` to see what a server that ignores the key does.
 
 It binds 127.0.0.1 on a free port and keeps everything in memory. It is a demo
 tool: no TLS, no persistence, no limits.
@@ -31,12 +37,17 @@ class DemoActivityServer:
         token: str,
         script: Optional[List[int]] = None,
         delay_seconds: float = 0.0,
+        delays: Optional[List[float]] = None,
+        honour_idempotency: bool = True,
     ) -> None:
         self.token = token
         self.script = list(script or [])
         self.delay_seconds = delay_seconds
-        # One item per request that carried a valid token,
-        # with the response status and the log entries.
+        self.delays = list(delays or [])
+        self.honour_idempotency = honour_idempotency
+        self._seen_keys: set = set()
+        # One item per request that carried a valid token:
+        # Keys: status (int), entries (list), key (str), stored (bool).
         self.requests: List[Dict[str, Any]] = []
         self.rejected = 0  # requests with a missing or wrong token
         self._lock = threading.Lock()
@@ -55,7 +66,7 @@ class DemoActivityServer:
             return [
                 entry
                 for request in self.requests
-                if request["status"] < 300
+                if request["status"] < 300 and request["stored"]
                 for entry in request["entries"]
             ]
 
@@ -83,12 +94,25 @@ class DemoActivityServer:
                         server.rejected += 1
                     self._reply(401, {"error": "unauthorized"})
                     return
-                if server.delay_seconds:
-                    time.sleep(server.delay_seconds)
+                with server._lock:
+                    delay = server.delays.pop(0) if server.delays else 0.0
+                time.sleep(delay or server.delay_seconds)
                 entries = json.loads(body)["entries"]
+                key = self.headers.get("Idempotency-Key", "")
                 with server._lock:
                     status = server.script.pop(0) if server.script else 202
-                    server.requests.append({"status": status, "entries": entries})
+                    repeat = server.honour_idempotency and key in server._seen_keys
+                    stored = status < 300 and not repeat
+                    if status < 300 and key:
+                        server._seen_keys.add(key)
+                    server.requests.append(
+                        {
+                            "status": status,
+                            "entries": entries,
+                            "key": key,
+                            "stored": stored,
+                        }
+                    )
                 self._reply(status, {"accepted": len(entries) if status < 300 else 0})
 
             def _reply(self, status: int, payload: Dict[str, Any]) -> None:
