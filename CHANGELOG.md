@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Documentation only; no code change in `src/`.
+
+- Rewrote the README: install from source, quick start, output chooser, decorators, secret hiding and its
+  limits, configuration, LLM logging, TypeScript status. It no longer lists AWS, GCP and Azure as
+  supported (they are not implemented).
+- New examples with tests: `print_to_console.py`, `csv_handler.py`, `api_handler.py`
+  (plus `demo_activity_server.py`).
+
 ## 1.7.0
 
 Secrets are now hidden by name in everything crew-logger writes. Name based only: no value-pattern detection.
