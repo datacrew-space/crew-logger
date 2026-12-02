@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from cl import LogEntity
+
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 # The API example imports the demo server that sits next to it.
 sys.path.insert(0, str(EXAMPLES))
@@ -174,7 +176,7 @@ def test_api_example_treats_a_wrong_token_as_failure():
     with DemoActivityServer("another-token") as server:
         asyncio.run(module.main(server.url))  # must not raise
 
-    assert server.rejected > 0
+    assert server.rejected == 3  # one try per batch; a 401 is never retried
     assert server.accepted_entries == []
 
 
@@ -210,3 +212,131 @@ def test_api_example_runs_as_a_script_against_its_demo_server(monkeypatch):
     assert "3 entries -> 503" in out
     assert "3 entries -> 202" in out
     assert "1 entries -> 202" in out
+
+
+def test_csv_example_drops_no_field(tmp_path):
+    module = load_example("csv_handler.py")
+    path = tmp_path / "all.csv"
+
+    async def run():
+        logger = module.build_logger(str(path))
+        try:
+            raise ValueError("card declined")
+        except ValueError:
+            await logger.exception(
+                "failed",
+                action="charge",
+                entity=LogEntity(type="order", id="o-1", name="Order 1"),
+                metadata={"plan": "pro", "api_key": FAKE_KEY},
+                order_id="A-1",
+                session_id="s-9",
+            )
+        await logger.close()
+
+    asyncio.run(run())
+
+    rows = read_rows(path)
+    row = dict(zip(rows[0], rows[1]))
+    assert row["status"] == "info"
+    error = json.loads(row["error"])
+    assert error["type"] == "ValueError"
+    assert error["message"] == "card declined"
+    assert "Traceback" in error["stack"]
+    assert row["trace_id"]
+    extra = json.loads(row["extra"])
+    assert extra["entity"]["id"] == "o-1"
+    assert extra["metadata"]["plan"] == "pro"
+    assert extra["metadata"]["api_key"] == "[REDACTED]"
+    assert extra["extra"]["order_id"] == "A-1"
+    assert extra["session_id"] == "s-9"
+    assert FAKE_KEY not in path.read_text(encoding="utf-8")
+
+
+def test_csv_safe_cell_defuses_formulas_after_whitespace():
+    module = load_example("csv_handler.py")
+    for text in (" =1+1", "\n=1+1", "  \t+1", "\r\n-1", " @SUM(A1)"):
+        assert module.safe_cell(text) == "'" + text
+    assert module.safe_cell("a =1") == "a =1"
+    assert module.safe_cell("   ") == "   "
+    assert module.safe_cell(-5) == -5
+    assert module.safe_cell(1.5) == 1.5
+
+
+def test_api_example_never_retries_other_4xx(token):
+    module = load_example("api_handler.py")
+    with DemoActivityServer(token, script=[400, 404, 422]) as server:
+        asyncio.run(module.main(server.url))
+
+    assert [r["status"] for r in server.requests] == [400, 404, 422]  # one try each
+
+
+def test_api_example_retries_429_and_5xx(token):
+    module = load_example("api_handler.py")
+    with DemoActivityServer(token, script=[429, 502]) as server:
+        asyncio.run(module.main(server.url))
+
+    assert [r["status"] for r in server.requests][:3] == [429, 502, 202]
+    assert len(server.accepted_entries) == 7
+
+
+def test_api_example_backoff_is_exponential_and_only_between_attempts(token):
+    module = load_example("api_handler.py")
+    waits = []
+
+    async def record(seconds):
+        waits.append(seconds)
+
+    async def one_entry(url):
+        logger = module.build_logger(url, token, attempts=3)
+        logger.handlers[0].sleep = record
+        logger.handlers[0].backoff_seconds = 0.5
+        await logger.info("one")
+        await logger.close()
+
+    with DemoActivityServer(token, script=[503, 503, 503]) as server:
+        asyncio.run(one_entry(server.url))
+
+    assert len(server.requests) == 3
+    assert waits == [0.5, 1.0]  # none after the last attempt
+
+
+def test_api_example_retry_after_a_timeout_is_stored_once(token):
+    module = load_example("api_handler.py")
+
+    async def one_entry(url):
+        logger = module.build_logger(url, token, timeout_seconds=1, attempts=2)
+        await logger.info("slow first answer")
+        await logger.close()
+
+    # The first answer is slower than the client timeout, so the client retries.
+    with DemoActivityServer(token, delays=[1.6]) as server:
+        asyncio.run(one_entry(server.url))
+
+    assert len(server.requests) == 2
+    assert len({r["key"] for r in server.requests}) == 1  # same key on the retry
+    assert server.requests[0]["key"]
+    assert len(server.accepted_entries) == 1  # the server stored it once
+
+
+def test_api_example_duplicates_when_the_server_ignores_the_key(token):
+    module = load_example("api_handler.py")
+
+    async def one_entry(url):
+        logger = module.build_logger(url, token, timeout_seconds=1, attempts=2)
+        await logger.info("slow first answer")
+        await logger.close()
+
+    with DemoActivityServer(token, delays=[1.6], honour_idempotency=False) as server:
+        asyncio.run(one_entry(server.url))
+
+    assert len(server.accepted_entries) == 2  # why the README warns about this
+
+
+def test_api_example_uses_a_new_key_for_each_batch(token):
+    module = load_example("api_handler.py")
+    with DemoActivityServer(token) as server:
+        asyncio.run(module.main(server.url))
+
+    keys = [r["key"] for r in server.requests]
+    assert len(keys) == 3
+    assert len(set(keys)) == 3

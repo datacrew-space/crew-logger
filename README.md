@@ -18,7 +18,7 @@ bridge), and not a log server. The package name and the import name are both `cl
 | | |
 |---|---|
 | Version | 1.7.0 |
-| Python | 3.8.1 or newer declared (CI runs 3.13) |
+| Python | 3.8.1 or newer (builds and installs on 3.8; CI runs 3.13) |
 | Required packages | `pydantic`, `typing-extensions`, `requests` |
 | License | MIT |
 
@@ -143,7 +143,10 @@ asyncio.run(main())
 If a handler raises, the logger reports it on stderr and carries on; a handler that returns `False` is
 counted as failed. Either way a broken log destination does not crash your app, and the failed batch is
 **dropped**, not queued for later. The [CSV](examples/csv_handler.py) and [HTTP](examples/api_handler.py)
-samples show a file writer and a network writer with retry.
+samples show a file writer that drops no field and a network writer that retries only timeouts, connection
+errors, 429 and 5xx (never other 4xx), sends one `Idempotency-Key` per batch, and can block a log call for up to
+attempts x timeout plus backoff. The key only prevents duplicates if the server honours it; without that, a
+retry after a timeout can store a batch twice.
 
 ## Decorators
 
