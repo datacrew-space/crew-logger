@@ -491,7 +491,9 @@ def test_the_matcher_comes_from_crew_redact() -> None:
     assert redaction.Redactor is crew_redact.Redactor
     assert redaction.WALK_ERRORS is crew_redact.WALK_ERRORS
     assert not hasattr(redaction, "_JSON_PAIR")
-    assert not hasattr(redaction, "matches_default_names")
+    assert redaction.matches_default_names is crew_redact.matches_default_names
+    assert redaction.matches_default_names("api_key")
+    assert not redaction.matches_default_names("total_tokens")
 
 
 # --- walker gaps found in review ---------------------------------------------------------

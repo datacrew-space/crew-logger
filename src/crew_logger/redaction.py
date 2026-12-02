@@ -13,7 +13,13 @@ random-text or key-shape checks of ``crew-redact``.
 
 from typing import Any, Iterable, Optional
 
-from crew_redact import CIRCULAR, MAX_DEPTH, WALK_ERRORS, Redactor
+from crew_redact import (
+    CIRCULAR,
+    MAX_DEPTH,
+    WALK_ERRORS,
+    Redactor,
+    matches_default_names,
+)
 
 __all__ = [
     "CIRCULAR",
@@ -22,6 +28,7 @@ __all__ = [
     "WALK_ERRORS",
     "Redactor",
     "is_sensitive_name",
+    "matches_default_names",
     "redact",
     "redact_body",
     "redact_url",

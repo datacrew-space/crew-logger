@@ -22,7 +22,7 @@ dependencies = [
     "pydantic",
     "typing-extensions",
     "requests",
-    "crew-redact>=0.1.0,<1",
+    "crew-redact>=0.1.0,<0.2",
 ]
 
 [project.optional-dependencies]
