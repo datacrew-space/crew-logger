@@ -239,43 +239,12 @@ config = create_console_langsmith_config(
 )
 ```
 
-### AWS CloudWatch (Placeholder)
+### AWS, GCP and Azure are not implemented
 
-```python
-from cl import AWSCloudWatchLogConfig
-
-config = AWSCloudWatchLogConfig(
-    log_group="my-app",
-    log_stream="production",
-    aws_region="us-east-1",
-    level=LogLevel.INFO
-)
-```
-
-### GCP Logging (Placeholder)
-
-```python
-from cl import GCPLoggingConfig
-
-config = GCPLoggingConfig(
-    project_id="my-gcp-project",
-    log_name="application",
-    level=LogLevel.INFO
-)
-```
-
-### Azure Log Analytics (Placeholder)
-
-```python
-from cl import AzureLogAnalyticsConfig
-
-config = AzureLogAnalyticsConfig(
-    workspace_id="your-workspace-id",
-    shared_key="your-shared-key",
-    log_type="ApplicationLog",
-    level=LogLevel.INFO
-)
-```
+`AWSCloudWatchLogConfig`, `GCPLoggingConfig` and `AzureLogAnalyticsConfig` exist, but their handlers
+raise `NotImplementedError` when constructed. `CrewLogger` catches that, prints a warning on stderr and
+runs without that output, so a logger built from one of them writes nothing to the cloud. Use console,
+file, Datadog or LangSmith instead.
 
 ## Factory Functions
 
@@ -439,4 +408,4 @@ def get_logger_config(environment: str) -> LogConfig:
 
 - [Getting Started](./getting-started.md) - Basic setup
 - [Best Practices](./best-practices.md) - Recommended patterns
-- [API Reference](../API_REFERENCE.md) - Complete API documentation
+- [API Reference](./api-reference.md) - Complete API documentation

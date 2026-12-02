@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "python",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": false,
+  "bootstrap-sha": "0ab2ba29d8cc986b7853a9075141477f6b6aa3bf",
+  "packages": {
+    ".": {
+      "package-name": "cl",
+      "changelog-path": "CHANGELOG.md",
+      "exclude-paths": ["ts"],
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='cl')].version"
+        }
+      ]
+    }
+  }
+}

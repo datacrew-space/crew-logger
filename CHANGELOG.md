@@ -12,8 +12,9 @@
   (plus `demo_activity_server.py`). The CSV sample keeps every field (error, trace id, and an `extra` JSON
   column for the rest) and defuses formulas after leading whitespace. The API sample retries only
   retryable failures and sends a stable `Idempotency-Key` per batch.
-- Build: `pip install .` now works on Python 3.8 (setuptools >= 64, license metadata in the older form;
-  LICENSE is still in the wheel). The license is unchanged (MIT).
+- Breaking: Python 3.13 or newer is required (`requires-python >=3.13`); 3.8 to 3.12 are no longer
+  supported. The package metadata uses the SPDX form (`license = "MIT"`, setuptools >= 77). The license
+  is unchanged (MIT) and LICENSE is still in the wheel.
 
 ## 1.7.0
 

@@ -4,7 +4,7 @@ A step-by-step introduction to the cl library.
 
 ## Prerequisites
 
-- Python 3.8 or higher
+- Python 3.13 or higher
 - pip (Python package manager)
 
 ## Installation
@@ -103,6 +103,18 @@ async def main():
 asyncio.run(main())
 ```
 
+## Import patterns
+
+```python
+from cl import CrewLogger, ConsoleLogConfig, LogLevel     # most scripts
+from cl import LogEntity, HTTPDetails                      # context objects
+from cl import log_call, LogDecoratorConfig                # decorators
+from cl import correlation_manager, Correlation, MultiTenant  # tracing
+from cl import get_logger, set_global_logger               # global logger
+```
+
+Import from the package root (`from cl import ...`): that is the public API.
+
 ## Understanding Log Levels
 
 CrewLogger uses standard log levels in order of increasing severity:
@@ -191,7 +203,7 @@ from cl import log_call
 
 @log_call(action_name="process", include_params=True)
 async def process_data(data_id: str):
-    # Function automatically logged on entry and exit
+    # One record is written when the call finishes
     return {"status": "done"}
 ```
 
@@ -201,8 +213,8 @@ Now that you have the basics, explore:
 
 1. **[Configuration Guide](./configuration.md)** - All configuration options
 2. **[Best Practices](./best-practices.md)** - Recommended patterns
-3. **[USAGE.md](../USAGE.md)** - Comprehensive usage examples
-4. **[API Reference](../API_REFERENCE.md)** - Complete API documentation
+3. **[Usage Guide](./usage.md)** - Comprehensive usage examples
+4. **[API Reference](./api-reference.md)** - Complete API documentation
 
 ## Troubleshooting
 

@@ -10,7 +10,7 @@ This example demonstrates the new enhanced logging features:
 
 import asyncio
 
-from cl import CrewLogger, ConsoleLogConfig, LogLevel, log_call, set_global_logger
+from cl import ConsoleLogConfig, CrewLogger, LogLevel, log_call, set_global_logger
 
 # Set up JSON console logger to see the actual output
 console_config = ConsoleLogConfig(
@@ -21,6 +21,7 @@ console_config = ConsoleLogConfig(
 
 json_logger = CrewLogger(console_config, "enhanced_demo")
 set_global_logger(json_logger)
+
 
 # Example 1: Basic usage with level_name (no action_name)
 @log_call(level_name="get_data")
@@ -35,6 +36,7 @@ def get_data(dataset_id: str, **kwargs):
     print(f"  [LOGGER AVAILABLE] Response: {len(result)} fields")
     return result
 
+
 # Example 2: Different level_name for different operations
 @log_call(level_name="route_function")
 def route_function(endpoint: str, method: str = "GET"):
@@ -46,6 +48,7 @@ def route_function(endpoint: str, method: str = "GET"):
 
     print(f"  [LOGGER AVAILABLE] Route completed: {response}")
     return response
+
 
 # Example 3: Class method with level_name
 @log_call(level_name="class_method")
@@ -59,6 +62,7 @@ def class_method(self, entity_id: str):
     print(f"  [LOGGER AVAILABLE] Entity processed: {result}")
     return result
 
+
 # Example 4: No action_name (should not appear in completion logs)
 @log_call(level_name="looper")
 def looper(offset: int = 0, limit: int = 100):
@@ -70,6 +74,7 @@ def looper(offset: int = 0, limit: int = 100):
 
     print(f"  [LOGGER AVAILABLE] Processed {len(records)} records")
     return records
+
 
 # Example 5: Both action_name and level_name
 @log_call(action_name="custom_action", level_name="get_data_stream")
@@ -86,6 +91,7 @@ async def get_data_stream(dataset_id: str, **kwargs):
 
     print("  [LOGGER AVAILABLE] Stream completed")
 
+
 # Example 6: Different log levels with method and level_name
 @log_call(level_name="error_handling")
 def error_handling():
@@ -97,6 +103,7 @@ def error_handling():
     print("  [LOGGER AVAILABLE] Critical message")
 
     return "error_handling_completed"
+
 
 async def main():
     """Demonstrate enhanced logging features."""
@@ -156,6 +163,7 @@ async def main():
 
     # Clean up logger resources
     await json_logger.close()
+
 
 if __name__ == "__main__":
     asyncio.run(main())

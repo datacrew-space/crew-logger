@@ -51,7 +51,9 @@ repos:
           - .secrets.baseline
           - --exclude-lines
           - '^\s*(-\s*)?(uses|tooling-ref|rev):\s*\S*[0-9a-f]{40}'
-        exclude: '(^|/)(uv\.lock|\.secrets\.baseline)$'
+        # release-please-config.json holds `bootstrap-sha`, a public commit id the entropy plugin flags;
+        # remove it from this list when that key is removed after the first release.
+        exclude: '(^|/)(uv\.lock|\.secrets\.baseline|release-please-config\.json)$'
   # uv-lock keeps uv.lock in step with pyproject.toml. Delete this block in a repository without a
   # lockfile. For a project below the root, set BOTH of these on the hook, because the hook's default
   # `files` only matches the root:  args: [--directory, path/to/project]
@@ -63,14 +65,38 @@ repos:
   # Guards from datacrew-space/ci-workflows. private-terms reads a denylist you keep outside the
   # repository and is skipped with a warning when you have none, so contributors are not blocked.
   - repo: https://github.com/datacrew-space/ci-workflows
-    rev: 6d2642bcce4a33b3364f8f539cf94b674726b4c2
+    rev: 2e0b703b3d288b8581bcaea45fafd8a28b666581
     hooks:
       - id: private-terms
       - id: private-terms-message
+      - id: commit-identity
       - id: gitattributes-lf
       - id: docs-internal-refs
-        files: '^(README|USAGE|API_REFERENCE|CONTRIBUTING|SECURITY|CHANGELOG)\.md$|^(docs|documentation|examples|ts)/.*\.md$'
+        files: '\.md$'
         args: [--patterns, .docs-internal-patterns.txt]
+      # Public docs must not link to a tracker readers cannot open. --bare-refs also refuses a bare
+      # #N. CHANGELOG.md is written by release-please, which links each entry as [#N](url), so it is
+      # skipped. Private repository names are not listed here, because this file is public.
+      - id: docs-private-links
+        files: '\.md$'
+        exclude: '^CHANGELOG\.md$'
+        args: [--bare-refs]
+      - id: docs-python-imports
+        files: '\.md$'
+        args: [--package, cl, --path, src]
+  # Conventional Commits for every commit message (runs at the commit-msg stage). The types are the
+  # default of the shared pr-title.yml check, so a commit and a PR title accept the same set.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        args: [build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test]
+  # Secret scanner, same gitleaks version the ci-workflows guards config uses. It checks staged changes only,
+  # on a developer machine; in CI (--all-files, nothing staged) it scans nothing. detect-secrets is the all-files CI scan.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
   - repo: local
     hooks:
       - id: block-env-files

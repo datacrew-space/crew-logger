@@ -6,6 +6,8 @@ with examples, parameter descriptions, and return value documentation.
 """
 
 import inspect
+import re
+from pathlib import Path
 from typing import List, Tuple
 
 import cl
@@ -188,34 +190,63 @@ def test_module_has_docstring():
     assert has_docstring(cl), "cl module is missing a docstring"
 
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def _markdown_files() -> List[Path]:
+    """Every Markdown file of the project, outside virtualenvs and node_modules."""
+    skipped = {".venv", "node_modules", ".git", ".pytest_cache", ".ruff_cache"}
+    return [
+        path
+        for path in REPO_ROOT.rglob("*.md")
+        if not skipped.intersection(path.relative_to(REPO_ROOT).parts)
+    ]
+
+
 def test_documentation_files_exist():
-    """Ensure key documentation files exist."""
-    import os
-
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
+    """Ensure key documentation files exist, all under docs/ except the top-level four."""
     required_files = [
         "README.md",
-        "USAGE.md",
-        "API_REFERENCE.md",
-        ".ai/context.md",
-        ".ai/examples.yaml",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "CHANGELOG.md",
+        "docs/README.md",
         "docs/getting-started.md",
+        "docs/usage.md",
         "docs/configuration.md",
+        "docs/api-reference.md",
         "docs/best-practices.md",
+        "docs/architecture.md",
+        "docs/console-colors.md",
+        "docs/releasing.md",
         "examples/README.md",
         "examples/basic_usage.py",
         "examples/advanced_logging.py",
         "examples/custom_handlers.py",
     ]
-
-    missing_files = []
-    for file_path in required_files:
-        full_path = os.path.join(repo_root, file_path)
-        if not os.path.exists(full_path):
-            missing_files.append(file_path)
-
+    missing_files = [f for f in required_files if not (REPO_ROOT / f).exists()]
     assert not missing_files, f"Missing documentation files: {missing_files}"
+
+
+def test_there_is_one_docs_home():
+    """The old second homes must not come back."""
+    for gone in ("USAGE.md", "API_REFERENCE.md", "documentation", ".ai"):
+        assert not (REPO_ROOT / gone).exists(), f"{gone} was merged into docs/"
+
+
+def test_relative_markdown_links_resolve():
+    """Every relative link in every Markdown file points at a file or folder that exists."""
+    broken = []
+    for doc in _markdown_files():
+        for target in MARKDOWN_LINK.findall(doc.read_text(encoding="utf8")):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            path = target.split("#", 1)[0]
+            if path and not (doc.parent / path).exists():
+                broken.append(f"{doc.relative_to(REPO_ROOT)} -> {target}")
+    assert not broken, f"Broken relative links: {broken}"
 
 
 def test_examples_are_importable():

@@ -1,0 +1,14 @@
+# Documentation
+
+All documentation lives here, except the top-level README, CONTRIBUTING, SECURITY and CHANGELOG.
+
+| Document | Read it for |
+|----------|-------------|
+| [getting-started.md](getting-started.md) | Install, imports, a first logger, troubleshooting |
+| [usage.md](usage.md) | Logging with context, decorators, LLM call logging, tracing, common patterns |
+| [configuration.md](configuration.md) | Console, file, multi-handler, Datadog and LangSmith configuration; factory functions |
+| [api-reference.md](api-reference.md) | Classes, functions and handlers |
+| [best-practices.md](best-practices.md) | Patterns and anti-patterns |
+| [architecture.md](architecture.md) | Package layout and how to extend it |
+| [console-colors.md](console-colors.md) | Colours in console output |
+| [releasing.md](releasing.md) | How a release happens and what only the owner sets |

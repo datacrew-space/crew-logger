@@ -9,8 +9,8 @@ and how changing the global logger affects all decorated functions.
 import asyncio
 
 from cl import (
-    CrewLogger,
     ConsoleLogConfig,
+    CrewLogger,
     LogLevel,
     get_logger,
     log_call,
@@ -23,7 +23,9 @@ from cl import (
 def process_order(order_id: str, customer_id: str):
     """Process an order - uses injected logger."""
     # For sync functions, we'll just demonstrate that logger is available
-    print(f"  [LOGGER AVAILABLE] Processing order {order_id} for customer {customer_id}")
+    print(
+        f"  [LOGGER AVAILABLE] Processing order {order_id} for customer {customer_id}"
+    )
 
     # Simulate some business logic
     print("  [LOGGER AVAILABLE] Validating order details")
@@ -32,27 +34,32 @@ def process_order(order_id: str, customer_id: str):
 
     return f"order_{order_id}_processed"
 
+
 @log_call()
 async def send_notification(user_id: str, message: str):
     """Send notification - uses injected logger."""
-    await logger.info(f"Sending notification to user {user_id}: {message}")
+    await logger.info(f"Sending notification to user {user_id}: {message}")  # noqa: F821
 
     # Simulate async business logic
-    await logger.info("Validating user permissions")
-    await logger.info("Formatting message")
-    await logger.info("Sending via email/SMS")
+    await logger.info("Validating user permissions")  # noqa: F821
+    await logger.info("Formatting message")  # noqa: F821
+    await logger.info("Sending via email/SMS")  # noqa: F821
 
     return f"notification_sent_to_{user_id}"
+
 
 @log_call
 def calculate_tax(amount: float, tax_rate: float):
     """Calculate tax - uses injected logger."""
-    print(f"  [LOGGER AVAILABLE] Calculating tax for amount ${amount} at rate {tax_rate}%")
+    print(
+        f"  [LOGGER AVAILABLE] Calculating tax for amount ${amount} at rate {tax_rate}%"
+    )
 
     tax_amount = amount * (tax_rate / 100)
     print(f"  [LOGGER AVAILABLE] Tax calculated: ${tax_amount}")
 
     return tax_amount
+
 
 async def main():
     """Demonstrate global logger injection behavior."""
@@ -165,7 +172,9 @@ async def main():
     print("=" * 60)
     print("SUMMARY")
     print("=" * 60)
-    print("[OK] All @log_call decorated functions automatically use the current global logger")
+    print(
+        "[OK] All @log_call decorated functions automatically use the current global logger"
+    )
     print("[OK] You can change the global logger at any time with set_global_logger()")
     print("[OK] No need to redecorate functions or pass logger instances")
     print("[OK] Perfect for different environments (dev, staging, production)")
@@ -177,13 +186,16 @@ async def main():
     print("- Easy environment switching")
     print("- No boilerplate logger passing")
     print()
-    print("Check the 'example_logs/business_operations.json' file to see the file logs!")
+    print(
+        "Check the 'example_logs/business_operations.json' file to see the file logs!"
+    )
 
     print("Closing loggers...")
     await production_logger.close()
     await file_logger.close()
     await default_logger.close()
     print("[OK] Logger resources cleaned up")
+
 
 if __name__ == "__main__":
     asyncio.run(main())

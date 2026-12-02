@@ -101,7 +101,7 @@ await logger.info("Order shipped", entity=entity, action="ship_order")
 # ✅ Good: Automatic function logging
 @log_call(action_name="process_payment", include_params=True)
 async def process_payment(order_id: str, amount: float):
-    # Automatically logs entry, exit, duration, and errors
+    # Writes one record when the call finishes, with its duration and any error
     return await payment_service.charge(order_id, amount)
 ```
 
@@ -450,4 +450,4 @@ while True:
 
 - [Configuration Guide](./configuration.md) - All configuration options
 - [Getting Started](./getting-started.md) - Basic setup
-- [AI Agent Guide](./ai-agent-guide.md) - Quick reference
+- [Usage Guide](./usage.md) - Longer examples
