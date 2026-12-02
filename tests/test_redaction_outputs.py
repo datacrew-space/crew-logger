@@ -297,7 +297,10 @@ def test_http_ingest_handler_payload_is_redacted(monkeypatch) -> None:
 
     monkeypatch.setattr(http_mod, "urlopen", fake_urlopen)
     handler = http_mod.HttpLogHandler(
-        http_mod.HttpLogConfig(endpoint_url="https://l.example.com", api_key="cfg-key")
+        http_mod.HttpLogConfig(
+            endpoint_url="https://l.example.com",
+            api_key="cfg-key",  # pragma: allowlist secret
+        )
     )
     entry = _http_entry()
     entry.extra["api_key"] = CANARY
