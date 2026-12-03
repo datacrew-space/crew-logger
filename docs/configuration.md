@@ -51,9 +51,9 @@ config = ConsoleLogConfig(
     pretty_print=False,            # Pretty-print JSON output
 
     # Buffering
-    batch_size=100,                # Logs to buffer before flush
-    flush_interval=30,             # Seconds between auto-flushes
-    max_buffer_size=1000,          # Maximum buffer size
+    batch_size=100,                # Queued network entries sent per batch (console/file are never buffered)
+    flush_interval=30,             # Seconds between network sends
+    max_buffer_size=1000,          # Maximum queued network entries
 
     # Features
     correlation_enabled=True,      # Enable correlation tracking
@@ -325,9 +325,9 @@ LogLevel.CRITICAL   # Critical failures
 
 ```python
 config = ConsoleLogConfig(
-    batch_size=50,        # Flush every 50 logs
+    batch_size=50,        # Send network entries every 50
     flush_interval=10,    # Or every 10 seconds
-    max_buffer_size=500   # Maximum logs to buffer
+    max_buffer_size=500   # Maximum queued network entries
 )
 ```
 

@@ -539,11 +539,11 @@ from crew_logger import LogConfig
 | `output_mode` | `str` | "console" | Output mode: "cloud", "console", "file", "multi" |
 | `format` | `str` | "json" | Output format: "json", "text" |
 | `destination` | `str`, optional | None | File path, webhook URL, etc. |
-| `batch_size` | `int` | 100 | Logs to buffer before flush |
-| `flush_interval` | `int` | 30 | Seconds between auto-flushes |
+| `batch_size` | `int` | 100 | Queued network entries sent per batch (console and file are never buffered) |
+| `flush_interval` | `int` | 30 | Seconds between sends of queued network entries |
 | `correlation_enabled` | `bool` | True | Enable correlation tracking |
 | `include_traceback` | `bool` | True | Include stack traces |
-| `max_buffer_size` | `int` | 1000 | Maximum buffer size |
+| `max_buffer_size` | `int` | 1000 | Maximum queued network entries |
 | `pretty_print` | `bool` | False | Pretty print JSON |
 
 ---
