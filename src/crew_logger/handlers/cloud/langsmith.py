@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from ...client.exceptions import LogHandlerError, LogWriteError
 from ...client.models import LogEntry
+from ..base import render_each
 from .base import CloudHandler
 
 
@@ -76,8 +77,8 @@ class LangSmithHandler(CloudHandler):
         return True
 
     def _emit_entries(self, entries: List[LogEntry]) -> None:
-        for entry in entries:
-            payload = self._build_run_payload(entry)
+        rendered, _ = render_each(self, entries, self._build_run_payload)
+        for _, payload in rendered:
             self._send_with_retry(payload)
 
     def _build_run_payload(self, entry: LogEntry) -> Dict[str, Any]:

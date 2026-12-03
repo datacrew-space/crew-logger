@@ -21,7 +21,7 @@ from urllib.request import (
 
 from ..client.models import LogEntry
 from ..configs.base import LogConfig
-from .base import LogHandler
+from .base import LogHandler, render_each
 
 
 @dataclass
@@ -70,12 +70,17 @@ class HttpLogHandler(LogHandler):
 
     def _post_sync(self, entries: List[LogEntry]) -> bool:
         cfg: HttpLogConfig = self.config  # type: ignore[assignment]
-        docs = []
-        for entry in entries:
+
+        def render(entry: LogEntry) -> Dict[str, Any]:
             doc = entry.to_dict()
             doc["app_name"] = cfg.service_name
-            docs.append(doc)
+            json.dumps(doc, default=str)  # fail here, for this entry only
+            return doc
 
+        rendered, _ = render_each(self, entries, render)
+        if not rendered:
+            return False
+        docs = [doc for _, doc in rendered]
         payload = json.dumps({"entries": docs}, default=str).encode()
         req = UrlRequest(
             cfg.endpoint_url,
