@@ -17,6 +17,10 @@
 - Changed: a `*_sync` call that cannot build its entry (for example an invalid level) now raises in a running
   loop too; it used to print `sync log write failed` on stderr. A handler that fails is still reported on
   stderr, not raised.
+- Fixed (found in review of the above): a handler that logs through its own logger no longer deadlocks at a
+  full batch; a send cancelled when its loop ends is put back and delivered at exit instead of lost; the
+  exit flush has one total budget (5 s, `CREW_LOGGER_EXIT_FLUSH_SECONDS`) and reports dropped entries; a
+  forked child no longer redelivers the parent's pending entries (`LogHandler.after_fork`).
 - Added: `LogHandler.writes_inline` and `LogHandler.write_blocking()` (default: runs `write` on a private
   loop; overridden by the console, file, HTTP, Datadog and LangSmith handlers). Custom handlers are unchanged:
   they are treated as remote. `await logger.info(...)` still only buffers; see the usage doc for what it

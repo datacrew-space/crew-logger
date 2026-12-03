@@ -23,6 +23,10 @@ class LogHandler(ABC):
     async def write(self, entries: List[LogEntry]) -> bool:
         """Write log entries to destination"""
 
+    def after_fork(self) -> None:  # noqa: B027
+        """Called in a forked child. Recreate threads, sockets or executors that
+        did not survive the fork. Deliberately concrete and empty."""
+
     def write_blocking(self, entries: List[LogEntry]) -> bool:
         """Write entries and return once they are written, without an event loop.
 

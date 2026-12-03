@@ -30,9 +30,11 @@ Note:
 import asyncio
 import atexit
 import contextlib
+import contextvars
 import os
 import sys
 import threading
+import time
 import traceback
 import weakref
 from asyncio import Task
@@ -132,7 +134,9 @@ class CrewLogger:
         # Entries already handed to the inline (console, file) handlers and still
         # waiting for the deferred (network) handlers. Guarded by ``_lock`` with
         # ``buffer``. See ``_drain_to_inline`` and ``_send_deferred``.
-        self._deferred: List[LogEntry] = []
+        # One FIFO per deferred handler, so a cancelled or failed send puts back
+        # exactly what that handler did not get (no duplicates to the others).
+        self._deferred: Dict[LogHandler, List[LogEntry]] = {}
         # Guards ``buffer`` and ``_deferred`` and serialises inline writes, so
         # threads cannot interleave or reorder lines. Never held across an await.
         self._lock = threading.RLock()
@@ -495,7 +499,13 @@ class CrewLogger:
         quick writes, so they are called directly and block for the write only.
         Entries are then queued for the deferred handlers (anything that does
         network I/O). Order holds because the buffer is only ever drained from
-        the front, under ``_lock``, and every entry is appended to it in call order.
+        the front, under ``_lock``, and every entry is appended to it in call
+        order. The buffer is emptied before any handler runs, so a call made
+        from inside a handler (a signal handler that logs) sees only its own
+        entry and cannot repeat a batch.
+
+        ``_lock`` is held across the writes: a slow stdout blocks every thread
+        that logs, by design (it is what keeps lines whole and ordered).
         """
         with self._lock:
             if not self.buffer:
@@ -503,29 +513,40 @@ class CrewLogger:
             entries = self.buffer.copy()
             self.buffer.clear()
             success = True
-            has_deferred = False
+            live = set(self.handlers)
+            for stale in [h for h in self._deferred if h not in live]:
+                del self._deferred[stale]
             for handler in self.handlers:
-                if not handler.writes_inline:
-                    has_deferred = True
-                    continue
                 filtered = [
                     e for e in entries if handler.config.level.should_log(e.level)
                 ]
+                if not handler.writes_inline:
+                    if filtered:
+                        self._deferred.setdefault(handler, []).extend(filtered)
+                    continue
                 try:
                     if filtered and not handler.write_blocking(filtered):
                         success = False
                 except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
                     _report_handler_failure(handler, e)
                     success = False
-            if has_deferred:
-                self._deferred.extend(entries)
             return success
 
-    def _take_deferred(self) -> List[LogEntry]:
+    def _pending(self) -> int:
+        """Entries waiting for the busiest deferred handler."""
         with self._lock:
-            entries = self._deferred
-            self._deferred = []
-            return entries
+            return max((len(q) for q in self._deferred.values()), default=0)
+
+    def _take(self, handler: LogHandler) -> List[LogEntry]:
+        with self._lock:
+            return self._deferred.pop(handler, [])
+
+    def _requeue(self, handler: LogHandler, entries: List[LogEntry]) -> None:
+        """Put entries back at the front, ahead of anything queued meanwhile."""
+        if not entries:
+            return
+        with self._lock:
+            self._deferred[handler] = entries + self._deferred.get(handler, [])
 
     def _send_lock(self) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
@@ -537,48 +558,94 @@ class CrewLogger:
     async def _send_deferred(self) -> bool:
         """Deliver queued entries to the deferred handlers without blocking the loop.
 
-        Serialised per loop so overlapping flushes cannot swap two batches.
+        Serialised per loop so overlapping flushes cannot swap two batches. A
+        handler that logs through this logger while it is being written to is
+        recognised (``_sending``) and its entries wait for the next send instead
+        of deadlocking on the lock. If the send is cancelled (``asyncio.run``
+        cancelling its tasks at exit) the batch goes back to the front of the
+        queue, so the exit flush still delivers it. A batch that was already on
+        the wire when cancelled may then be sent twice: at-least-once.
         """
+        if _sending.get():
+            return True
         async with self._send_lock():
-            entries = self._take_deferred()
-            if not entries:
-                return True
             success = True
-            for handler in self.handlers:
-                if handler.writes_inline:
-                    continue
-                filtered = [
-                    e for e in entries if handler.config.level.should_log(e.level)
-                ]
-                try:
-                    if filtered and not await handler.write(filtered):
+            token = _sending.set(True)
+            try:
+                for handler in [h for h in self.handlers if not h.writes_inline]:
+                    entries = self._take(handler)
+                    if not entries:
+                        continue
+                    try:
+                        if not await handler.write(entries):
+                            success = False
+                        if not await handler.flush():
+                            success = False
+                    except asyncio.CancelledError:
+                        self._requeue(handler, entries)
+                        raise
+                    except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
+                        _report_handler_failure(handler, e)
                         success = False
-                    if not await handler.flush():
-                        success = False
-                except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
-                    _report_handler_failure(handler, e)
-                    success = False
+            finally:
+                _sending.reset(token)
             return success
 
-    def _flush_at_exit(self) -> None:
+    def _flush_at_exit(self, deadline: Optional[float] = None) -> int:
         """Last-chance delivery at interpreter exit. Blocking, no event loop needed.
 
         Uses ``write_blocking`` so a handler does not depend on an executor that
-        the interpreter has already shut down.
+        the interpreter has already shut down. Each blocking write runs on a
+        daemon thread that is abandoned when ``deadline`` (a ``time.monotonic``
+        value) passes. Returns the number of entries that were not delivered.
         """
         self._drain_to_inline()
-        entries = self._take_deferred()
-        if not entries:
-            return
-        for handler in self.handlers:
-            if handler.writes_inline:
+        dropped = 0
+        for handler in list(self._deferred):
+            entries = self._take(handler)
+            if not entries:
                 continue
-            filtered = [e for e in entries if handler.config.level.should_log(e.level)]
-            try:
-                if filtered:
-                    handler.write_blocking(filtered)
-            except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
-                _report_handler_failure(handler, e)
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                dropped += len(entries)
+                continue
+            outcome: List[BaseException] = []
+
+            def work(
+                h: LogHandler = handler,
+                batch: List[LogEntry] = entries,
+                errors: List[BaseException] = outcome,
+            ) -> None:
+                try:
+                    h.write_blocking(batch)
+                except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
+                    errors.append(e)
+
+            thread = threading.Thread(target=work, daemon=True)
+            thread.start()
+            thread.join(remaining)
+            if thread.is_alive():
+                dropped += len(entries)
+            elif outcome:
+                _report_handler_failure(handler, outcome[0])
+        return dropped
+
+    def _reset_after_fork(self) -> None:
+        """Child side of ``os.fork``: forget the parent's pending work.
+
+        The parent still owns and will deliver its buffered and queued entries;
+        a child that kept them would deliver them again at exit. The locks may
+        have been held by a thread that does not exist in the child, so they are
+        replaced, not released.
+        """
+        self._lock = threading.RLock()
+        self.buffer = []
+        self._deferred = {}
+        self._send_locks = weakref.WeakKeyDictionary()
+        self._pending_sync_tasks = set()
+        self.flush_task = None
+        for handler in self.handlers:
+            handler.after_fork()
 
     async def _await_pending_sync_writes(self) -> None:
         """Wait for sync-method writes scheduled on this loop.
@@ -697,7 +764,7 @@ class CrewLogger:
 
     def _deliver_deferred_from_sync(self) -> None:
         """Send queued entries after a ``*_sync`` call, never blocking a running loop."""
-        if not self._deferred:
+        if not self._pending():
             return
         try:
             loop = asyncio.get_running_loop()
@@ -706,7 +773,7 @@ class CrewLogger:
             asyncio.run(self._send_deferred())
             return
         self._ensure_flush_task()
-        if len(self._deferred) >= self.config.batch_size:
+        if self._pending() >= self.config.batch_size:
             task = loop.create_task(self._send_deferred())
             self._pending_sync_tasks.add(task)
             task.add_done_callback(self._pending_sync_tasks.discard)
@@ -823,13 +890,55 @@ def _report_handler_failure(handler: LogHandler, exc: BaseException) -> None:
 _LIVE_LOGGERS: weakref.WeakSet[CrewLogger] = weakref.WeakSet()
 
 
+_sending: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "crew_logger_sending", default=False
+)
+
+DEFAULT_EXIT_FLUSH_SECONDS = 5.0
+
+
+def _exit_flush_budget() -> float:
+    """Total seconds the exit flush may take, across all loggers and handlers.
+
+    ``CREW_LOGGER_EXIT_FLUSH_SECONDS`` overrides the default of 5. A container
+    usually gives a process about 10 seconds between SIGTERM and SIGKILL.
+    """
+    raw = os.getenv("CREW_LOGGER_EXIT_FLUSH_SECONDS")
+    if raw is None:
+        return DEFAULT_EXIT_FLUSH_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return DEFAULT_EXIT_FLUSH_SECONDS
+
+
 def _flush_all_at_exit() -> None:
-    """atexit hook: hand every live logger's buffered entries to its handlers."""
+    """atexit hook: hand every live logger's pending entries to its handlers.
+
+    One time budget covers all loggers and handlers. When it runs out, the
+    entries not yet delivered are counted and reported on stderr.
+    """
+    budget = _exit_flush_budget()
+    deadline = time.monotonic() + budget
+    dropped = 0
     for logger in list(_LIVE_LOGGERS):
-        logger._flush_at_exit()
+        dropped += logger._flush_at_exit(deadline)
+    if dropped:
+        print(  # noqa: T201  # last resort: the logger itself failed
+            f"[crew_logger.logger] exit flush gave up after {budget:g}s; "
+            f"dropped {dropped} entries",
+            file=sys.stderr,
+        )
+
+
+def _reset_all_after_fork() -> None:
+    for logger in list(_LIVE_LOGGERS):
+        logger._reset_after_fork()
 
 
 atexit.register(_flush_all_at_exit)
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_all_after_fork)
 
 
 def _report_sync_write_failure(task: "Task[Any]") -> None:

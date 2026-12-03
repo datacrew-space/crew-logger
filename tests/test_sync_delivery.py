@@ -215,7 +215,9 @@ def test_redaction_still_applies_to_inline_writes(tmp_path):
 
     async def run() -> None:
         log = CrewLogger(_console_and_file(path), "t")
-        log.info_sync("with secret", extra={"api_key": "fake-secret-value"})
+        log.info_sync(
+            "with secret", extra={"api_key": "fake-secret-value"}
+        )  # pragma: allowlist secret
 
     asyncio.run(run())
     assert "fake-secret-value" not in path.read_text()
@@ -388,7 +390,7 @@ def test_http_handler_entries_are_delivered_at_interpreter_exit():
                 log.handlers.append(HttpLogHandler(HttpLogConfig(
                     level=LogLevel.DEBUG,
                     endpoint_url="http://127.0.0.1:{server.server_port}/",
-                    api_key="fake-test-key",
+                    api_key="fake-test-key",  # pragma: allowlist secret
                     service_name="svc",
                 )))
                 log.warning_sync("sent-at-exit")
@@ -403,3 +405,160 @@ def test_http_handler_entries_are_delivered_at_interpreter_exit():
     finally:
         server.shutdown()
     assert [e["message"] for e in received] == ["sent-at-exit"]
+
+
+def test_a_handler_that_logs_through_its_own_logger_does_not_hang():
+    class Chatty(RecordingHandler):
+        log: CrewLogger
+
+        async def write(self, entries: List[LogEntry]) -> bool:
+            await self.log.info("from-inside-write")  # batch_size=1: full again
+            return await super().write(entries)
+
+    async def run() -> None:
+        config = ConsoleLogConfig(level=LogLevel.DEBUG, batch_size=1)
+        log = CrewLogger(config, "t")
+        handler = Chatty(config)
+        handler.log = log
+        log.handlers.append(handler)
+        await asyncio.wait_for(log.info("outer"), 3)
+        await asyncio.wait_for(log.flush(), 3)
+
+    asyncio.run(run())
+
+
+def test_entries_of_a_send_cancelled_mid_flight_are_not_lost_or_duplicated():
+    class SlowOnce(RecordingHandler):
+        calls = 0
+
+        async def write(self, entries: List[LogEntry]) -> bool:
+            SlowOnce.calls += 1
+            if SlowOnce.calls == 1:
+                await asyncio.sleep(30)  # cancelled here
+            return await super().write(entries)
+
+    async def start() -> None:
+        log.info_sync("cancelled-batch")
+        task = asyncio.create_task(log.flush())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    log = CrewLogger(ConsoleLogConfig(level=LogLevel.DEBUG), "t")
+    remote = SlowOnce(log.config)
+    log.handlers.append(remote)
+    asyncio.run(start())
+    log._flush_at_exit()  # what the interpreter does at exit
+    log._flush_at_exit()
+    assert remote.seen == ["cancelled-batch"]
+
+
+def test_a_reentrant_call_from_a_handler_does_not_duplicate_a_batch():
+    """A signal handler that logs while a batch is being written looks like this."""
+
+    class Inline(LogHandler):
+        writes_inline = True
+
+        def __init__(self, config) -> None:
+            super().__init__(config)
+            self.seen: List[str] = []
+            self.reenter = True
+
+        def write_blocking(self, entries: List[LogEntry]) -> bool:
+            if self.reenter:
+                self.reenter = False
+                log.info_sync("reentrant")
+            self.seen.extend(e.message for e in entries)
+            return True
+
+        async def write(self, entries: List[LogEntry]) -> bool:
+            return self.write_blocking(entries)
+
+        async def flush(self) -> bool:
+            return True
+
+    log = CrewLogger(ConsoleLogConfig(level=LogLevel.DEBUG), "t")
+    inline = Inline(log.config)
+    log.handlers[:] = [inline]
+    log.info_sync("one")
+    log.info_sync("two")
+    assert sorted(inline.seen) == ["one", "reentrant", "two"]
+
+
+def test_exit_flush_has_one_total_budget_and_reports_what_it_dropped():
+    script = textwrap.dedent(
+        """
+        import time
+        from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+        from crew_logger.handlers.base import LogHandler
+
+        class Stuck(LogHandler):
+            async def write(self, entries):
+                return True
+            def write_blocking(self, entries):
+                time.sleep(60)
+                return True
+            async def flush(self):
+                return True
+
+        config = ConsoleLogConfig(level=LogLevel.INFO)
+        loggers = []
+        for name in "abc":
+            log = CrewLogger(config, name)
+            log.handlers[:] = [Stuck(config)]
+            loggers.append(log)
+        import asyncio
+        async def main():
+            for log in loggers:
+                await log.info("pending")
+        asyncio.run(main())
+        """
+    )
+    started = time.time()
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=40,
+        env={**__import__("os").environ, "CREW_LOGGER_EXIT_FLUSH_SECONDS": "1"},
+    )
+    assert time.time() - started < 15  # three stuck loggers, not 3 x 60 s
+    assert "dropped 3 entries" in done.stderr
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="needs os.fork")
+def test_a_forked_child_does_not_redeliver_the_parents_pending_entries(tmp_path):
+    out = tmp_path / "fork.txt"
+    script = textwrap.dedent(
+        f"""
+        import asyncio, os, sys
+        from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+        from crew_logger.handlers.base import LogHandler
+
+        class H(LogHandler):
+            async def write(self, entries):
+                return self.write_blocking(entries)
+            def write_blocking(self, entries):
+                with open({str(out)!r}, "a") as f:
+                    for e in entries:
+                        f.write(f"{{os.getpid() == PARENT}} {{e.message}}\n")
+                return True
+            async def flush(self):
+                return True
+
+        PARENT = os.getpid()
+        config = ConsoleLogConfig(level=LogLevel.INFO)
+        log = CrewLogger(config, "t")
+        log.handlers[:] = [H(config)]
+        async def main():
+            await log.info("pending-at-fork")
+        asyncio.run(main())
+        pid = os.fork()
+        if pid == 0:
+            sys.exit(0)  # runs atexit in the child
+        os.waitpid(pid, 0)
+        """
+    )
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
+    assert out.read_text().splitlines() == ["True pending-at-fork"]
