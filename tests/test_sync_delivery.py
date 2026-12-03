@@ -566,7 +566,7 @@ def test_a_forked_child_does_not_redeliver_the_parents_pending_entries(tmp_path)
             def write_blocking(self, entries):
                 with open({str(out)!r}, "a") as f:
                     for e in entries:
-                        f.write(f"{{os.getpid() == PARENT}} {{e.message}}\n")
+                        f.write(f"{{os.getpid() == PARENT}} {{e.message}}\\n")
                 return True
             async def flush(self):
                 return True
