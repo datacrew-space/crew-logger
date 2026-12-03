@@ -3,7 +3,7 @@ from typing import Any, List
 
 from ..client.exceptions import LogConfigError, LogHandlerError, LogWriteError
 from ..client.models import LogEntry
-from .base import LogHandler
+from .base import LogHandler, render_each
 
 
 class FileHandler(LogHandler):
@@ -35,30 +35,43 @@ class FileHandler(LogHandler):
         """Write entries to file"""
         return self.write_blocking(entries)
 
+    def _render(self, entry: LogEntry) -> str:
+        """Format one entry and check it encodes as UTF-8. May raise."""
+        if self.config.format == "json":
+            text = entry.to_json() + "\n"
+        else:
+            text = f"[{entry.timestamp}] {entry.level.value} {entry.app_name}: {entry.message}"
+            error_message = None
+            error_stack = None
+            if entry.error and isinstance(entry.error, dict):
+                error_message = entry.error.get("message") or entry.error.get("type")
+                error_stack = entry.error.get("stack")
+            if error_message:
+                text = f"{text} | error={error_message}"
+            text += "\n"
+            if error_stack:
+                text += error_stack.rstrip() + "\n"
+        text.encode("utf-8")  # a lone surrogate fails here, per entry
+        return text
+
+    def write_entries(self, entries: List[LogEntry]) -> List[LogEntry]:
+        """Render each entry on its own, then append the good ones in one write.
+
+        Returns the entries that were skipped because they could not be rendered.
+        """
+        rendered, rejected = render_each(self, entries, self._render)
+        if rendered:
+            self._append("".join(text for _, text in rendered))
+        return rejected
+
     def write_blocking(self, entries: List[LogEntry]) -> bool:
-        """Write entries to file"""
+        """Write entries to file. False if any was skipped."""
+        return not self.write_entries(entries)
+
+    def _append(self, data: str) -> None:
         try:
             with open(self.file_path, "a", encoding="utf-8") as f:
-                for entry in entries:
-                    if self.config.format == "json":
-                        f.write(entry.to_json() + "\n")
-                    else:
-                        log_line = f"[{entry.timestamp}] {entry.level.value} {entry.app_name}: {entry.message}"
-                        error_message = None
-                        error_stack = None
-                        if entry.error and isinstance(entry.error, dict):
-                            error_message = entry.error.get(
-                                "message"
-                            ) or entry.error.get("type")
-                            error_stack = entry.error.get("stack")
-
-                        if error_message:
-                            log_line = f"{log_line} | error={error_message}"
-
-                        f.write(log_line + "\n")
-                        if error_stack:
-                            f.write(error_stack.rstrip() + "\n")
-            return True
+                f.write(data)
         except PermissionError as e:
             raise LogWriteError(
                 f"Permission denied writing to file {self.file_path}: {e}"

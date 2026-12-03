@@ -192,3 +192,56 @@ def test_flush_and_close_in_the_middle_of_a_group_lose_nothing():
         return rec.seen
 
     assert asyncio.run(run()) == ["A", "B1", "B2", "B3"]
+
+
+def test_awaits_on_two_loops_never_share_a_hop():
+    """A hop's future belongs to the loop that submitted it. The second loop
+    must submit its own, or it awaits a foreign future and never returns."""
+    rec = _Recorder(ConsoleLogConfig(level=LogLevel.DEBUG), gated=True)
+    log = _logger(rec)
+    results: dict[str, bool] = {}
+    errors: List[BaseException] = []
+
+    def on_new_loop(name: str) -> None:
+        async def go() -> None:
+            results[name] = await asyncio.wait_for(log.info(name), 10)
+
+        try:
+            asyncio.run(go())
+        except BaseException as exc:  # noqa: BLE001  # surface any failure to the test thread
+            errors.append(exc)
+
+    first = threading.Thread(target=on_new_loop, args=("L1",))
+    first.start()
+    assert rec.entered.wait(5)  # L1's hop holds the writer
+    second = threading.Thread(target=on_new_loop, args=("L2",))
+    second.start()
+    third = threading.Thread(target=on_new_loop, args=("L3",))
+    third.start()
+    threading.Event().wait(0.3)  # L2 and L3 have queued their own hops
+    rec.gate.set()
+    for t in (first, second, third):
+        t.join(15)
+        assert not t.is_alive(), "an await on another loop never returned"
+    assert not errors, errors
+    assert results == {"L1": True, "L2": True, "L3": True}
+    assert sorted(rec.seen) == ["L1", "L2", "L3"]
+
+
+def test_close_while_the_writer_is_mid_group_loses_nothing_and_logging_continues():
+    async def run() -> List[str]:
+        rec = _Recorder(ConsoleLogConfig(level=LogLevel.DEBUG), gated=True)
+        log = _logger(rec)
+        first = await _hold_writer(log, rec)
+        tasks = [asyncio.create_task(log.info(f"m{i}")) for i in range(600)]
+        await asyncio.sleep(0.2)  # 600 lines wait: three groups
+        closing = asyncio.create_task(log.close())
+        await asyncio.sleep(0.05)
+        assert not closing.done()  # close waits for the lines ahead of it
+        rec.gate.set()
+        await asyncio.gather(first, closing, *tasks)
+        assert rec.seen == ["A"] + [f"m{i}" for i in range(600)]
+        assert await log.info("after-close") is True  # the writer still works
+        return rec.seen
+
+    assert asyncio.run(run())[-1] == "after-close"

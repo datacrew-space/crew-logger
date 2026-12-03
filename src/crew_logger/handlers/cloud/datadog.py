@@ -1,12 +1,14 @@
 import asyncio
 import concurrent.futures
+import json
 import socket
-from typing import Any, List
+from typing import Any, Dict, List
 
 from ...client.enums import LogLevel
 from ...client.exceptions import LogHandlerError
 from ...client.models import LogEntry
 from ...redaction import redact
+from ..base import render_each
 from .base import CloudHandler
 
 
@@ -104,10 +106,10 @@ class DatadogHandler(CloudHandler):
                 intake_url = f"https://http-intake.logs.{site}/v1/input"
 
             # Convert entries to log format
-            logs_data = []
             hostname = self._get_hostname()
-            for entry in entries:
-                log_data = {
+
+            def build(entry: LogEntry) -> Dict[str, Any]:
+                log_data: Dict[str, Any] = {
                     "message": entry.message,
                     "ddsource": "crew_logger",
                     "service": self.cloud_config.get("service", "crew_logger"),
@@ -172,7 +174,11 @@ class DatadogHandler(CloudHandler):
                 if entry.extra:
                     log_data["extra"] = self._safe_serialize(snapshot.get("extra"))
 
-                logs_data.append(log_data)
+                json.dumps(log_data)  # fail here, for this entry only
+                return log_data
+
+            rendered, _ = render_each(self, entries, build)
+            logs_data = [log_data for _, log_data in rendered]
 
             if not logs_data:
                 return False

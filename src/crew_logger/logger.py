@@ -156,6 +156,11 @@ class CrewLogger:
         # with its loop. Awaits that arrive meanwhile wait on it instead of
         # submitting their own. Guarded by ``_lock``.
         self._queued_drain: Optional[tuple[Any, Future[Any]]] = None
+        # Entries whose awaiting caller still wants a verdict, and the subset of
+        # those an inline handler did not write. Both are ids of live entries, so
+        # each await learns about its own line only. Guarded by ``_lock``.
+        self._awaited: Set[int] = set()
+        self._failed: Set[int] = set()
         # Single thread that writes awaited entries, so a slow stdout or disk
         # never blocks the event loop. Created on first use.
         self._writer: Optional[ThreadPoolExecutor] = None
@@ -571,6 +576,7 @@ class CrewLogger:
         with self._lock:
             if entry is not None:
                 self.buffer.append(entry)
+                self._awaited.add(id(entry))
             queued = self._queued_drain
             if queued is not None and queued[0] is loop and not queued[1].done():
                 future = queued[1]
@@ -580,7 +586,23 @@ class CrewLogger:
                 )
                 future.add_done_callback(_retrieve_drain_result)
                 self._queued_drain = (loop, future)
-        return await asyncio.shield(future)
+        try:
+            success = await asyncio.shield(future)
+        except asyncio.CancelledError:
+            if entry is not None:
+                self._forget(entry)
+            raise
+        if entry is None:
+            return success
+        return not self._forget(entry)
+
+    def _forget(self, entry: LogEntry) -> bool:
+        """Stop tracking ``entry``'s verdict; True if a handler did not write it."""
+        with self._lock:
+            self._awaited.discard(id(entry))
+            failed = id(entry) in self._failed
+            self._failed.discard(id(entry))
+            return failed
 
     def _take_group(self) -> List[LogEntry]:
         """Remove up to ``_MAX_WRITE_GROUP`` entries from the front of the buffer.
@@ -644,15 +666,24 @@ class CrewLogger:
                     filtered = [
                         e for e in entries if handler.config.level.should_log(e.level)
                     ]
+                    if not filtered:
+                        continue
                     try:
-                        if filtered and not handler.write_blocking(filtered):
-                            success = False
+                        rejected = handler.write_entries(filtered)
                     except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
                         _report_handler_failure(handler, e)
+                        rejected = filtered
+                    if rejected:
                         success = False
+                        self._mark_failed(rejected)
             return success
         finally:
             self._io_lock.release()
+
+    def _mark_failed(self, rejected: List[LogEntry]) -> None:
+        """Record which awaited entries an inline handler did not write."""
+        with self._lock:
+            self._failed.update(id(e) for e in rejected if id(e) in self._awaited)
 
     def _pending(self) -> int:
         """Entries waiting for the busiest deferred handler."""
@@ -768,6 +799,8 @@ class CrewLogger:
         self._io_lock = threading.RLock()
         self._writer = None
         self._queued_drain = None
+        self._awaited = set()
+        self._failed = set()
         self._abandoned = []
         self.buffer = []
         self._deferred = {}
