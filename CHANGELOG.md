@@ -21,6 +21,14 @@
   full batch; a send cancelled when its loop ends is put back and delivered at exit instead of lost; the
   exit flush has one total budget (5 s, `CREW_LOGGER_EXIT_FLUSH_SECONDS`) and reports dropped entries; a
   forked child no longer redelivers the parent's pending entries (`LogHandler.after_fork`).
+- Lines left behind by cancelled or timed-out `await log.x()` calls while the writer is stalled are capped at
+  `max_buffer_size`; the oldest are dropped, counted in `logger.dropped_entries` and reported on stderr.
+  Documented that a `*_sync` call on the loop thread blocks while the writer is stuck, and that exit can hang
+  on a full stdout pipe. New Linux tests cover signal re-entry and fork after an awaited log.
+- Awaited log calls that arrive while the writer thread is busy now share one thread hop (at most 256 lines
+  per write, no waiting for more). With 10 concurrent coroutines a line costs about 35 us to the console and
+  69 us to a file instead of 91 and 280; one coroutine at a time is unchanged. Order, exactly-once on
+  cancel and per-handler failure reporting are unchanged.
 - Breaking: `await logger.info(...)` (and every awaited level method) now has the same guarantee as the sync
   methods: the entry is written to the console and file handlers, in call order, before the await returns.
   Before, awaited entries sat in a buffer until a batch, the interval, `flush()`/`close()` and could be lost
