@@ -480,7 +480,20 @@ Awaited and sync calls take the same path, so order is the order of the calls.
   reads) holds up the coroutine that logged, and every later log call, but other coroutines keep running.
   `*_sync` calls write on the caller's thread and wait for the same lock, so they stay in order with awaited
   calls.
-- If the task awaiting `log()` is cancelled, the line is still written, exactly once, and in order.
+- Awaited calls that arrive while the writer is busy share the next thread hop (at most 256 lines per
+  write), so concurrent loggers pay far less per line. Nothing waits for more lines to arrive, and each
+  await still returns only after its own line is written. With one coroutine logging at a time the cost is
+  unchanged. 10,000 lines, microseconds per line, console / file: 1 coroutine 127 / 410 before, 119 / 358
+  after; 10 coroutines 91 / 280 before, 35 / 68 after; 100 coroutines 90 / 277 before, 22 / 32 after.
+- If the task awaiting `log()` is cancelled, the line is still written, exactly once, and in order. While
+  the writer is stalled, at most `max_buffer_size` lines left behind by cancelled or timed-out awaits are kept.
+  The oldest beyond that are dropped, counted in `logger.dropped_entries` and reported on stderr. Lines whose
+  caller is still waiting, and `*_sync` lines, are never dropped.
+- A `*_sync` call made on the event loop's thread blocks the loop while the writer is stuck, because it
+  waits for the same write lock. Use `await` inside async code.
+- If stdout is a pipe that nobody reads, interpreter exit can hang. That is true with or without this logger
+  (the interpreter flushes stdout at exit); the logger's own exit hook gives up after its time budget, but it
+  cannot free a thread blocked in the operating system's write.
 - Each call does its own console write (stdout is flushed) and file append. An awaited call also pays a
   thread hop. Measured on one machine, 10,000 lines: console 19 us per call before (buffered) and about 135 us
   now; file 27 us before and about 375 us now. A `*_sync` call is unchanged (about 20 us console, 200 us file).
