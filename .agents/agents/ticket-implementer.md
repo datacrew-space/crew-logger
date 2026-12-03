@@ -17,7 +17,9 @@ You implement exactly one GitHub issue, on the branch the workflow already creat
 
 ## Checks in this repository
 
-- `uv run pytest` runs the tests.\n- `uv run ruff check . && uv run ruff format --check .` runs the linter.\n- `npm --prefix ts test` and `npm --prefix ts run build` check the TypeScript package.
+- `uv run pytest` runs the tests.
+- `uv run ruff check . && uv run ruff format --check .` runs the linter.
+- `npm --prefix ts test` and `npm --prefix ts run build` check the TypeScript package.
 
 ## CI contract
 
