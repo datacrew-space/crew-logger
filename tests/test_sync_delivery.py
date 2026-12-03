@@ -145,6 +145,33 @@ def test_piped_process_killed_after_a_sync_call_outside_a_loop_still_printed_it(
     assert "survives-kill-no-loop" in out
 
 
+def test_piped_process_killed_after_an_await_call_in_a_loop_still_printed_it():
+    out = _kill_after_first_line(
+        """
+        import asyncio
+        from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+        async def main():
+            log = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO, format="text"), "t")
+            await log.warning("await-survives-kill")
+            await asyncio.sleep(60)
+        asyncio.run(main())
+        """
+    )
+    assert "await-survives-kill" in out
+
+
+def test_await_call_is_in_console_and_file_when_the_await_returns(tmp_path, capsys):
+    path = tmp_path / "aw.log"
+
+    async def run() -> None:
+        log = CrewLogger(_console_and_file(path), "t")
+        await log.warning("written-by-await")
+        assert _messages(path) == ["written-by-await"]
+        assert "written-by-await" in capsys.readouterr().out
+
+    asyncio.run(run())
+
+
 def test_order_is_kept_between_sync_and_async_calls(tmp_path):
     path = tmp_path / "order.log"
 
@@ -314,17 +341,15 @@ def test_a_full_remote_batch_is_sent_without_waiting_for_the_interval():
     assert asyncio.run(run()) == 3
 
 
-def test_await_log_is_buffered_until_flush():
-    """The documented guarantee of the async methods: buffered, not on return."""
-
+def test_await_log_queues_only_the_remote_handler_until_flush():
     async def run() -> None:
         log = CrewLogger(ConsoleLogConfig(level=LogLevel.DEBUG), "t")
         remote = RecordingHandler(log.config)
         log.handlers.append(remote)
-        await log.warning("buffered")
+        await log.warning("queued-for-remote")
         assert remote.seen == []
         await log.flush()
-        assert remote.seen == ["buffered"]
+        assert remote.seen == ["queued-for-remote"]
 
     asyncio.run(run())
 
@@ -561,3 +586,104 @@ def test_a_forked_child_does_not_redeliver_the_parents_pending_entries(tmp_path)
     )
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
     assert out.read_text().splitlines() == ["True pending-at-fork"]
+
+
+def test_a_full_stdout_pipe_slows_the_awaiting_coroutine_not_the_loop(tmp_path):
+    """stdout is a pipe nobody reads. The coroutine that logs stalls; a second
+    coroutine keeps ticking."""
+    ticks = tmp_path / "ticks.txt"
+    script = textwrap.dedent(
+        f"""
+        import asyncio, os
+        from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
+
+        log = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO, format="text"), "t")
+        count = 0
+
+        async def spam():
+            for _ in range(100000):
+                await log.info("x" * 2000)
+
+        async def tick():
+            global count
+            while True:
+                await asyncio.sleep(0.01)
+                count += 1
+
+        async def main():
+            asyncio.ensure_future(spam())
+            asyncio.ensure_future(tick())
+            await asyncio.sleep(2.0)
+            with open({str(ticks)!r}, "w") as f:
+                f.write(str(count))
+            os._exit(0)  # the writer thread is stuck on the full pipe
+
+        asyncio.run(main())
+        """
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    try:
+        deadline = time.time() + 20
+        while not ticks.exists() and time.time() < deadline:
+            time.sleep(0.1)
+    finally:
+        proc.kill()
+        proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+    assert ticks.exists(), "the event loop stopped"
+    assert int(ticks.read_text()) > 60  # about 200 expected in 2 s
+
+
+class _SlowInline(LogHandler):
+    writes_inline = True
+
+    def __init__(self, config, delay: float = 0.0) -> None:
+        super().__init__(config)
+        self.seen: List[str] = []
+        self.delay = delay
+
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        time.sleep(self.delay)
+        self.seen.extend(e.message for e in entries)
+        return True
+
+    async def write(self, entries: List[LogEntry]) -> bool:
+        return self.write_blocking(entries)
+
+    async def flush(self) -> bool:
+        return True
+
+
+def test_a_cancelled_awaiting_caller_still_has_its_line_written_exactly_once():
+    async def run() -> List[str]:
+        log = CrewLogger(ConsoleLogConfig(level=LogLevel.DEBUG), "t")
+        slow = _SlowInline(log.config, delay=0.3)
+        log.handlers[:] = [slow]
+        task = asyncio.create_task(log.info("cancelled-caller"))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0.8)
+        await log.flush()
+        return slow.seen
+
+    assert asyncio.run(run()) == ["cancelled-caller"]
+
+
+def test_concurrent_awaits_and_sync_calls_keep_call_order():
+    async def run() -> List[str]:
+        log = CrewLogger(ConsoleLogConfig(level=LogLevel.DEBUG), "t")
+        slow = _SlowInline(log.config, delay=0.02)
+        log.handlers[:] = [slow]
+        first = asyncio.create_task(log.info("a1"))
+        await asyncio.sleep(0)  # a1 has been called, its write is in flight
+        log.info_sync("s2")
+        second = asyncio.create_task(log.info("a3"))
+        await asyncio.gather(first, second)
+        return slow.seen
+
+    assert asyncio.run(run()) == ["a1", "s2", "a3"]

@@ -19,12 +19,26 @@ Covers:
 """
 
 import asyncio
+import json
 from typing import Any, List
 
 from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel, MultiHandlerLogConfig
 from crew_logger.client.models import LogEntry
 from crew_logger.configs.multi_handler import HandlerConfig
 from crew_logger.handlers.base import LogHandler
+
+
+def _file_logger(tmp_path) -> "tuple[CrewLogger, Any]":
+    """A logger writing JSON lines to a file: tests read what was delivered."""
+    path = tmp_path / "out.log"
+    config = ConsoleLogConfig(
+        level=LogLevel.INFO, output_mode="file", destination=str(path), format="json"
+    )
+    return CrewLogger(config, "test_app"), path
+
+
+def _last_record(path) -> dict:
+    return json.loads(path.read_text().splitlines()[-1])
 
 
 def run(coro):
@@ -216,86 +230,51 @@ def test_handler_write_failure_is_swallowed_per_handler(capsys):
 # ---------------------------------------------------------------------------
 
 
-def test_async_log_forwards_unrecognized_context_to_extra():
+def _logged(tmp_path, message: str, **context: Any) -> dict:
+    """Await one log call on a file logger and return the record it delivered."""
+    logger, path = _file_logger(tmp_path)
+
     async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        await logger.info("processing", document_uid="doc-1", chunk_index=3)
-        entry = logger.buffer[-1]
+        ok = await logger.info(message, **context)
+        record = _last_record(path)  # read before any flush or close
         await logger.close()
-        return entry
+        return ok, record
 
-    entry = run(scenario())
-    assert entry.extra == {"document_uid": "doc-1", "chunk_index": 3}
-
-
-def test_explicit_app_name_kwarg_does_not_raise_type_error():
-    async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        ok = await logger.info("hello", app_name="explicit-app")
-        entry = logger.buffer[-1]
-        await logger.close()
-        return ok, entry
-
-    ok, entry = run(scenario())
+    ok, record = run(scenario())
     assert ok is True
-    assert entry.app_name == "explicit-app"
+    return record
 
 
-def test_explicit_app_name_wins_over_legacy_logger_context_key():
-    async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        await logger.info("hello", app_name="explicit-app", logger="legacy-name")
-        entry = logger.buffer[-1]
-        await logger.close()
-        return entry
-
-    entry = run(scenario())
-    assert entry.app_name == "explicit-app"
+def test_async_log_forwards_unrecognized_context_to_extra(tmp_path):
+    record = _logged(tmp_path, "processing", document_uid="doc-1", chunk_index=3)
+    assert record["extra"] == {"document_uid": "doc-1", "chunk_index": 3}
 
 
-def test_legacy_logger_context_key_still_works_without_explicit_app_name():
-    async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        await logger.info("hello", logger="legacy-name")
-        entry = logger.buffer[-1]
-        await logger.close()
-        return entry
-
-    entry = run(scenario())
-    assert entry.app_name == "legacy-name"
+def test_explicit_app_name_kwarg_does_not_raise_type_error(tmp_path):
+    record = _logged(tmp_path, "hello", app_name="explicit-app")
+    assert record["app_name"] == "explicit-app"
 
 
-def test_default_app_name_used_when_neither_spelling_present():
-    async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        await logger.info("hello")
-        entry = logger.buffer[-1]
-        await logger.close()
-        return entry
-
-    entry = run(scenario())
-    assert entry.app_name == "crew_logger.test_app"
+def test_explicit_app_name_wins_over_legacy_logger_context_key(tmp_path):
+    record = _logged(tmp_path, "hello", app_name="explicit-app", logger="legacy-name")
+    assert record["app_name"] == "explicit-app"
 
 
-def test_level_name_reaches_log_entry_on_async_path():
-    async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        await logger.info("hello", level_name="INFO_CUSTOM")
-        entry = logger.buffer[-1]
-        await logger.close()
-        return entry
-
-    entry = run(scenario())
-    assert entry.level_name == "INFO_CUSTOM"
+def test_legacy_logger_context_key_still_works_without_explicit_app_name(tmp_path):
+    record = _logged(tmp_path, "hello", logger="legacy-name")
+    assert record["app_name"] == "legacy-name"
 
 
-def test_metadata_reaches_log_entry_on_async_path():
-    async def scenario():
-        logger = CrewLogger(ConsoleLogConfig(level=LogLevel.INFO), "test_app")
-        await logger.info("hello", metadata={"app_instance": "acme.example.com"})
-        entry = logger.buffer[-1]
-        await logger.close()
-        return entry
+def test_default_app_name_used_when_neither_spelling_present(tmp_path):
+    record = _logged(tmp_path, "hello")
+    assert record["app_name"] == "crew_logger.test_app"
 
-    entry = run(scenario())
-    assert entry.metadata == {"app_instance": "acme.example.com"}
+
+def test_level_name_reaches_log_entry_on_async_path(tmp_path):
+    record = _logged(tmp_path, "hello", level_name="INFO_CUSTOM")
+    assert record["level_name"] == "INFO_CUSTOM"
+
+
+def test_metadata_reaches_log_entry_on_async_path(tmp_path):
+    record = _logged(tmp_path, "hello", metadata={"app_instance": "acme.example.com"})
+    assert record["metadata"] == {"app_instance": "acme.example.com"}

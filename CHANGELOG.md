@@ -21,10 +21,18 @@
   full batch; a send cancelled when its loop ends is put back and delivered at exit instead of lost; the
   exit flush has one total budget (5 s, `CREW_LOGGER_EXIT_FLUSH_SECONDS`) and reports dropped entries; a
   forked child no longer redelivers the parent's pending entries (`LogHandler.after_fork`).
+- Breaking: `await logger.info(...)` (and every awaited level method) now has the same guarantee as the sync
+  methods: the entry is written to the console and file handlers, in call order, before the await returns.
+  Before, awaited entries sat in a buffer until a batch, the interval, `flush()`/`close()` and could be lost
+  in a killed process. The write runs on one ordered writer thread, so a stalled stdout slows that coroutine,
+  not the event loop. If the awaiting task is cancelled the line is still written, exactly once. Network
+  handlers stay queued and batched. `batch_size`, `max_buffer_size` and `flush_interval` now apply to the
+  network queue only, and `logger.buffer` is empty between calls (code that read it must read the handler
+  output instead). An awaited call costs a thread hop plus the write: about 135 us to the console and 375 us to a file, up from
+  19 and 27 us when entries were buffered (10,000 lines, one machine).
 - Added: `LogHandler.writes_inline` and `LogHandler.write_blocking()` (default: runs `write` on a private
   loop; overridden by the console, file, HTTP, Datadog and LangSmith handlers). Custom handlers are unchanged:
-  they are treated as remote. `await logger.info(...)` still only buffers; see the usage doc for what it
-  guarantees.
+  they are treated as remote.
 
 - Breaking: the package is renamed. The distribution is `crew-logger` and the import is `crew_logger`
   (was `cl` for both). There is no `cl` shim; `cl` 1.x wheels are untouched. Also renamed:
