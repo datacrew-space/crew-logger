@@ -152,6 +152,10 @@ class CrewLogger:
         self._abandoned: List[LogEntry] = []
         # Entries dropped from ``_abandoned`` over the logger's life.
         self.dropped_entries = 0
+        # The writer hop that has been submitted but has not yet taken the buffer,
+        # with its loop. Awaits that arrive meanwhile wait on it instead of
+        # submitting their own. Guarded by ``_lock``.
+        self._queued_drain: Optional[tuple[Any, Future[Any]]] = None
         # Single thread that writes awaited entries, so a slow stdout or disk
         # never blocks the event loop. Created on first use.
         self._writer: Optional[ThreadPoolExecutor] = None
@@ -469,14 +473,11 @@ class CrewLogger:
             await self._send_deferred()
 
         # Appended before the first await, so the order of calls is the order of
-        # lines, whichever thread writes them.
-        with self._lock:
-            self.buffer.append(entry)
-
-        # Written to the console and file handlers on the writer thread; the
-        # loop keeps running while it does. Network handlers are queued.
+        # lines, whichever thread writes them. Written to the console and file
+        # handlers on the writer thread; the loop keeps running while it does.
+        # Network handlers are queued.
         try:
-            success = await self._drain_off_loop()
+            success = await self._drain_off_loop(entry)
         except asyncio.CancelledError:
             self._abandon(entry)
             raise
@@ -553,18 +554,57 @@ class CrewLogger:
                 )
             return self._writer
 
-    async def _drain_off_loop(self) -> bool:
-        """Run ``_drain_to_inline`` on the writer thread and wait for it.
+    async def _drain_off_loop(self, entry: Optional[LogEntry] = None) -> bool:
+        """Append ``entry`` (if any) and wait for the writer thread to write it.
 
-        Shielded: if the caller is cancelled the drain still runs, so an entry
+        Awaits that arrive while a hop is submitted but has not yet taken the
+        buffer share that hop, so under load several entries cost one thread
+        hop. A hop that is already writing is never joined: later entries get
+        the next one. Nothing waits for more entries to arrive. Each caller
+        returns only after the hop that took its entry has finished.
+
+        Shielded: if the caller is cancelled the hop still runs, so an entry
         already in the buffer is written exactly once. The one writer thread and
         ``_io_lock`` keep awaited and sync writes in call order.
         """
-        future = asyncio.get_running_loop().run_in_executor(
-            self._writer_pool(), self._drain_to_inline
-        )
-        future.add_done_callback(_retrieve_drain_result)
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if entry is not None:
+                self.buffer.append(entry)
+            queued = self._queued_drain
+            if queued is not None and queued[0] is loop and not queued[1].done():
+                future = queued[1]
+            else:
+                future = loop.run_in_executor(
+                    self._writer_pool(), self._drain_to_inline
+                )
+                future.add_done_callback(_retrieve_drain_result)
+                self._queued_drain = (loop, future)
         return await asyncio.shield(future)
+
+    def _take_group(self) -> List[LogEntry]:
+        """Remove up to ``_MAX_WRITE_GROUP`` entries from the front of the buffer.
+
+        Queues them for the deferred handlers in the same step, under ``_lock``.
+        """
+        with self._lock:
+            entries = self.buffer[:_MAX_WRITE_GROUP]
+            del self.buffer[: len(entries)]
+            if self._abandoned:
+                waiting = {id(e) for e in self.buffer}
+                self._abandoned[:] = [e for e in self._abandoned if id(e) in waiting]
+            live = set(self.handlers)
+            for stale in [h for h in self._deferred if h not in live]:
+                del self._deferred[stale]
+            for handler in self.handlers:
+                if handler.writes_inline:
+                    continue
+                filtered = [
+                    e for e in entries if handler.config.level.should_log(e.level)
+                ]
+                if filtered:
+                    self._deferred.setdefault(handler, []).extend(filtered)
+            return entries
 
     def _drain_to_inline(self, lock_timeout: Optional[float] = None) -> bool:
         """Synchronously hand the buffer to the inline handlers, in order.
@@ -590,36 +630,26 @@ class CrewLogger:
             return False
         try:
             with self._lock:
-                if not self.buffer:
-                    return True
-                entries = self.buffer.copy()
-                self.buffer.clear()
-                self._abandoned.clear()
-                live = set(self.handlers)
-                for stale in [h for h in self._deferred if h not in live]:
-                    del self._deferred[stale]
+                self._queued_drain = None
+                total = len(self.buffer)
+            success = True
+            while total > 0:
+                entries = self._take_group()
+                if not entries:
+                    break
+                total -= len(entries)
                 for handler in self.handlers:
                     if not handler.writes_inline:
-                        filtered = [
-                            e
-                            for e in entries
-                            if handler.config.level.should_log(e.level)
-                        ]
-                        if filtered:
-                            self._deferred.setdefault(handler, []).extend(filtered)
-            success = True
-            for handler in self.handlers:
-                if not handler.writes_inline:
-                    continue
-                filtered = [
-                    e for e in entries if handler.config.level.should_log(e.level)
-                ]
-                try:
-                    if filtered and not handler.write_blocking(filtered):
+                        continue
+                    filtered = [
+                        e for e in entries if handler.config.level.should_log(e.level)
+                    ]
+                    try:
+                        if filtered and not handler.write_blocking(filtered):
+                            success = False
+                    except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
+                        _report_handler_failure(handler, e)
                         success = False
-                except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
-                    _report_handler_failure(handler, e)
-                    success = False
             return success
         finally:
             self._io_lock.release()
@@ -737,6 +767,7 @@ class CrewLogger:
         self._lock = threading.RLock()
         self._io_lock = threading.RLock()
         self._writer = None
+        self._queued_drain = None
         self._abandoned = []
         self.buffer = []
         self._deferred = {}
@@ -994,6 +1025,10 @@ _sending: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 DEFAULT_EXIT_FLUSH_SECONDS = 5.0
+
+# Most entries handed to a handler in one write. A drain takes the entries that
+# were waiting when it started, in groups of at most this many.
+_MAX_WRITE_GROUP = 256
 
 
 def _exit_flush_budget() -> float:

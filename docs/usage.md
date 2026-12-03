@@ -480,6 +480,11 @@ Awaited and sync calls take the same path, so order is the order of the calls.
   reads) holds up the coroutine that logged, and every later log call, but other coroutines keep running.
   `*_sync` calls write on the caller's thread and wait for the same lock, so they stay in order with awaited
   calls.
+- Awaited calls that arrive while the writer is busy share the next thread hop (at most 256 lines per
+  write), so concurrent loggers pay far less per line. Nothing waits for more lines to arrive, and each
+  await still returns only after its own line is written. With one coroutine logging at a time the cost is
+  unchanged. 10,000 lines, microseconds per line, console / file: 1 coroutine 127 / 410 before, 119 / 358
+  after; 10 coroutines 91 / 280 before, 35 / 68 after; 100 coroutines 90 / 277 before, 22 / 32 after.
 - If the task awaiting `log()` is cancelled, the line is still written, exactly once, and in order. While
   the writer is stalled, at most `max_buffer_size` lines left behind by cancelled or timed-out awaits are kept.
   The oldest beyond that are dropped, counted in `logger.dropped_entries` and reported on stderr. Lines whose
