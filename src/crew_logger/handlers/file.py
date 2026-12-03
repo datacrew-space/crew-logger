@@ -7,7 +7,9 @@ from .base import LogHandler
 
 
 class FileHandler(LogHandler):
-    """Handler for file output"""
+    """Handler for file output. Writes inline: the file is closed per batch."""
+
+    writes_inline = True
 
     def __init__(self, config: Any) -> None:
         super().__init__(config)
@@ -30,6 +32,10 @@ class FileHandler(LogHandler):
                 ) from e
 
     async def write(self, entries: List[LogEntry]) -> bool:
+        """Write entries to file"""
+        return self.write_blocking(entries)
+
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
         """Write entries to file"""
         try:
             with open(self.file_path, "a", encoding="utf-8") as f:

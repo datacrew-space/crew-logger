@@ -28,10 +28,15 @@ Note:
 """
 
 import asyncio
+import atexit
 import contextlib
+import contextvars
 import os
 import sys
+import threading
+import time
 import traceback
+import weakref
 from asyncio import Task
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -87,7 +92,9 @@ class CrewLogger:
         >>> asyncio.run(main())
 
     Note:
-        - All logging methods are async and must be awaited
+        - The level methods are async and must be awaited; ``await`` only buffers
+          the entry. The ``*_sync`` variants write to console and file before they
+          return (see ``docs/usage.md``, "When is a line written?")
         - Always call close() to flush buffered logs before shutdown
         - Use start_request()/end_request() for request lifecycle tracking
     """
@@ -124,6 +131,21 @@ class CrewLogger:
         # asyncio keeps only weak references to tasks, so without this a write
         # can be garbage-collected before it runs.
         self._pending_sync_tasks: Set[Task[Any]] = set()
+        # Entries already handed to the inline (console, file) handlers and still
+        # waiting for the deferred (network) handlers. Guarded by ``_lock`` with
+        # ``buffer``. See ``_drain_to_inline`` and ``_send_deferred``.
+        # One FIFO per deferred handler, so a cancelled or failed send puts back
+        # exactly what that handler did not get (no duplicates to the others).
+        self._deferred: Dict[LogHandler, List[LogEntry]] = {}
+        # Guards ``buffer`` and ``_deferred`` and serialises inline writes, so
+        # threads cannot interleave or reorder lines. Never held across an await.
+        self._lock = threading.RLock()
+        # One asyncio.Lock per loop keeps deferred batches in order when flushes
+        # overlap. Keyed weakly so a closed loop does not leak.
+        self._send_locks: weakref.WeakKeyDictionary[Any, asyncio.Lock] = (
+            weakref.WeakKeyDictionary()
+        )
+        _LIVE_LOGGERS.add(self)
 
         # Validate configuration
         config.validate_config()
@@ -132,12 +154,8 @@ class CrewLogger:
         self._setup_handlers()
 
         # Try to start background flush task if event loop is available
-        try:
-            asyncio.get_running_loop()
-            self._start_flush_task()
-        except RuntimeError:
-            # No event loop, task will be started when first log is called
-            pass
+        # No event loop: the task is started by the first log call made on a loop.
+        self._ensure_flush_task()
 
     def _setup_handlers(self) -> None:
         """
@@ -201,6 +219,23 @@ class CrewLogger:
         if self.flush_task is None:
             self.flush_task = asyncio.create_task(self._periodic_flush())
 
+    def _ensure_flush_task(self) -> None:
+        """Make sure the interval flush is running on the current loop, if any.
+
+        Replaces a task that is finished or whose loop has been closed (a logger
+        built under one ``asyncio.run`` and used under the next would otherwise
+        never flush on the interval again). A task on another live loop is left
+        alone.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = self.flush_task
+        if task is not None and not task.done() and not task.get_loop().is_closed():
+            return
+        self.flush_task = loop.create_task(self._periodic_flush())
+
     def _build_error_payload(self, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:  # noqa: C901  # flat exception-shape branch table
         """Build structured error payload from exc_info/error inputs."""
         error_payload: Dict[str, Any] = {}
@@ -247,6 +282,109 @@ class CrewLogger:
                     )
 
         return error_payload or None
+
+    def _make_entry(
+        self, level: LogLevel, message: str, context: Dict[str, Any]
+    ) -> Optional[LogEntry]:
+        """Build the entry for one call, or return None if every handler filters it.
+
+        Synchronous on purpose: both the async methods and the ``*_sync`` methods
+        use it, so they build identical entries (correlation, error payload,
+        app name, unrecognised kwargs in ``extra``).
+        """
+        # Use the least-severe handler level as the floor so handlers
+        # configured to DEBUG are not starved by a higher global config.level.
+        min_handler_level = min(
+            (h.config.level for h in self.handlers),
+            key=lambda lv: list(LogLevel).index(lv),
+            default=self.config.level,
+        )
+        if not min_handler_level.should_log(level):
+            return None
+
+        # Normalize error details (exc_info / error / exception)
+        error_payload = self._build_error_payload(context)
+        if error_payload:
+            context["error"] = error_payload
+
+        correlation = context.get("correlation")
+        if self.config.correlation_enabled and correlation is None:
+            correlation = self.correlation_manager.get_or_create_correlation()
+
+        request_id = context.get("request_id")
+        session_id = context.get("session_id")
+        if self.config.correlation_enabled:
+            request_id = request_id or self.correlation_manager.request_id_var.get()
+            session_id = session_id or self.correlation_manager.session_id_var.get()
+
+        # Both app-name spellings are honoured, explicit `app_name=` winning
+        # over the legacy `logger=` override. Restored from the released 1.4.0
+        # behaviour: the refactor that introduced the keyword-by-keyword
+        # `LogEntry.create(...)` below derived the name from `logger=` alone,
+        # which silently dropped `app_name=` — a caller passing it got the
+        # default and no error. Verified against the deployed 1.4.0 in
+        # a downstream consumer, which pops both and prefers the explicit one.
+        app_name = (
+            context.get("app_name")
+            or context.get("logger")
+            or f"crew_logger.{self.app_name}"
+        )
+
+        # Keys the keyword-by-keyword call below consumes explicitly. Anything
+        # else a caller passed is UNRECOGNISED context and belongs in `extra` —
+        # `logger.info("processing", document_uid="doc-1")` must reach the entry.
+        #
+        # Restored after a regression. The retired
+        # `LogEntry.create(..., **context)` line carried this by splatting the
+        # whole dict; a later change deleted that line to fix a NameError and the explicit
+        # call below never replaced the forwarding. Two tests in
+        # test_schema_hardening.py caught it — `extra` silently lost every loose
+        # kwarg, and `metadata=` was dropped entirely, since the explicit call
+        # never named it. Callers log with kwargs like `document_uid=` throughout,
+        # so this would have emptied log context on the next deploy.
+        named_fields = {
+            "logger",
+            "app_name",
+            "user",
+            "action",
+            "level_name",
+            "entity",
+            "status",
+            "duration_ms",
+            "multi_tenant",
+            "http_details",
+            "extra",
+            "color",
+            "error",
+            "metadata",
+            "correlation",
+            "request_id",
+            "session_id",
+        }
+        passthrough = {k: v for k, v in context.items() if k not in named_fields}
+        merged_extra = {**(context.get("extra") or {}), **passthrough}
+
+        # Create log entry
+        return LogEntry.create(
+            level=level,
+            message=message,
+            app_name=app_name,
+            user=context.get("user"),
+            action=context.get("action"),
+            level_name=context.get("level_name"),
+            entity=context.get("entity"),
+            status=context.get("status", "info"),
+            duration_ms=context.get("duration_ms"),
+            request_id=request_id,
+            session_id=session_id,
+            correlation=correlation,
+            multi_tenant=context.get("multi_tenant"),
+            http_details=context.get("http_details"),
+            extra=merged_extra,
+            metadata=context.get("metadata"),
+            color=context.get("color"),
+            error=context.get("error"),
+        )
 
     async def log(self, level: LogLevel, message: str, **context: Any) -> bool:
         """
@@ -298,117 +436,23 @@ class CrewLogger:
             Messages below the configured log level are silently ignored.
         """
 
-        # Use the least-severe handler level as the floor so handlers
-        # configured to DEBUG are not starved by a higher global config.level.
-        min_handler_level = min(
-            (h.config.level for h in self.handlers),
-            key=lambda lv: list(LogLevel).index(lv),
-            default=self.config.level,
-        )
-        if not min_handler_level.should_log(level):
+        entry = self._make_entry(level, message, context)
+        if entry is None:
             return True
 
-        # Normalize error details (exc_info / error / exception)
-        error_payload = self._build_error_payload(context)
-        if error_payload:
-            context["error"] = error_payload
-
-        correlation = context.get("correlation")
-        if self.config.correlation_enabled and correlation is None:
-            correlation = self.correlation_manager.get_or_create_correlation()
-
-        request_id = context.get("request_id")
-        session_id = context.get("session_id")
-        if self.config.correlation_enabled:
-            request_id = request_id or self.correlation_manager.request_id_var.get()
-            session_id = session_id or self.correlation_manager.session_id_var.get()
-
-        # Start flush task if not already started and event loop is available
-        if self.flush_task is None:
-            try:
-                asyncio.get_running_loop()
-                self._start_flush_task()
-            except RuntimeError:
-                pass
-
-        # Both app-name spellings are honoured, explicit `app_name=` winning
-        # over the legacy `logger=` override. Restored from the released 1.4.0
-        # behaviour: the refactor that introduced the keyword-by-keyword
-        # `LogEntry.create(...)` below derived the name from `logger=` alone,
-        # which silently dropped `app_name=` — a caller passing it got the
-        # default and no error. Verified against the deployed 1.4.0 in
-        # a downstream consumer, which pops both and prefers the explicit one.
-        app_name = (
-            context.get("app_name")
-            or context.get("logger")
-            or f"crew_logger.{self.app_name}"
-        )
-
-        # Keys the keyword-by-keyword call below consumes explicitly. Anything
-        # else a caller passed is UNRECOGNISED context and belongs in `extra` —
-        # `logger.info("processing", document_uid="doc-1")` must reach the entry.
-        #
-        # Restored after a regression. The retired
-        # `LogEntry.create(..., **context)` line carried this by splatting the
-        # whole dict; a later change deleted that line to fix a NameError and the explicit
-        # call below never replaced the forwarding. Two tests in
-        # test_schema_hardening.py caught it — `extra` silently lost every loose
-        # kwarg, and `metadata=` was dropped entirely, since the explicit call
-        # never named it. Callers log with kwargs like `document_uid=` throughout,
-        # so this would have emptied log context on the next deploy.
-        named_fields = {
-            "logger",
-            "app_name",
-            "user",
-            "action",
-            "level_name",
-            "entity",
-            "status",
-            "duration_ms",
-            "multi_tenant",
-            "http_details",
-            "extra",
-            "color",
-            "error",
-            "metadata",
-            "correlation",
-            "request_id",
-            "session_id",
-        }
-        passthrough = {k: v for k, v in context.items() if k not in named_fields}
-        merged_extra = {**(context.get("extra") or {}), **passthrough}
-
-        # Create log entry
-        entry = LogEntry.create(
-            level=level,
-            message=message,
-            app_name=app_name,
-            user=context.get("user"),
-            action=context.get("action"),
-            level_name=context.get("level_name"),
-            entity=context.get("entity"),
-            status=context.get("status", "info"),
-            duration_ms=context.get("duration_ms"),
-            request_id=request_id,
-            session_id=session_id,
-            correlation=correlation,
-            multi_tenant=context.get("multi_tenant"),
-            http_details=context.get("http_details"),
-            extra=merged_extra,
-            metadata=context.get("metadata"),
-            color=context.get("color"),
-            error=context.get("error"),
-        )
+        self._ensure_flush_task()
 
         # Prevent unbounded growth if flushes fail
         if len(self.buffer) >= self.config.max_buffer_size:
             await self._flush_buffer()
 
-        # Add to buffer
-        self.buffer.append(entry)
+        # Buffered: handed to the handlers by a flush (batch_size, the interval,
+        # flush(), close(), interpreter exit) or by the next ``*_sync`` call.
+        with self._lock:
+            self.buffer.append(entry)
+            full = len(self.buffer) >= self.config.batch_size
 
-        # Flush if buffer is full
-        if len(self.buffer) >= self.config.batch_size:
+        if full:
             await self._flush_buffer()
 
         return True
@@ -440,36 +484,168 @@ class CrewLogger:
         return await self._flush_buffer()
 
     async def _flush_buffer(self) -> bool:
-        """Write buffered entries to handlers without waiting on sync writes.
+        """Hand every buffered entry to every handler. Never waits on scheduled flushes.
 
-        Internal threshold and periodic flushes use this: a scheduled sync write
-        that waited on its siblings from inside ``log()`` would deadlock.
+        Internal threshold and periodic flushes use this: a scheduled flush that
+        waited on its siblings from inside ``log()`` would deadlock.
         """
-        if not self.buffer:
+        success = self._drain_to_inline()
+        return await self._send_deferred() and success
+
+    def _drain_to_inline(self) -> bool:
+        """Synchronously hand the buffer to the inline handlers, in order.
+
+        Inline handlers (``LogHandler.writes_inline``: console, file) do local,
+        quick writes, so they are called directly and block for the write only.
+        Entries are then queued for the deferred handlers (anything that does
+        network I/O). Order holds because the buffer is only ever drained from
+        the front, under ``_lock``, and every entry is appended to it in call
+        order. The buffer is emptied before any handler runs, so a call made
+        from inside a handler (a signal handler that logs) sees only its own
+        entry and cannot repeat a batch.
+
+        ``_lock`` is held across the writes: a slow stdout blocks every thread
+        that logs, by design (it is what keeps lines whole and ordered).
+        """
+        with self._lock:
+            if not self.buffer:
+                return True
+            entries = self.buffer.copy()
+            self.buffer.clear()
+            success = True
+            live = set(self.handlers)
+            for stale in [h for h in self._deferred if h not in live]:
+                del self._deferred[stale]
+            for handler in self.handlers:
+                filtered = [
+                    e for e in entries if handler.config.level.should_log(e.level)
+                ]
+                if not handler.writes_inline:
+                    if filtered:
+                        self._deferred.setdefault(handler, []).extend(filtered)
+                    continue
+                try:
+                    if filtered and not handler.write_blocking(filtered):
+                        success = False
+                except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
+                    _report_handler_failure(handler, e)
+                    success = False
+            return success
+
+    def _pending(self) -> int:
+        """Entries waiting for the busiest deferred handler."""
+        with self._lock:
+            return max((len(q) for q in self._deferred.values()), default=0)
+
+    def _take(self, handler: LogHandler) -> List[LogEntry]:
+        with self._lock:
+            return self._deferred.pop(handler, [])
+
+    def _requeue(self, handler: LogHandler, entries: List[LogEntry]) -> None:
+        """Put entries back at the front, ahead of anything queued meanwhile."""
+        if not entries:
+            return
+        with self._lock:
+            self._deferred[handler] = entries + self._deferred.get(handler, [])
+
+    def _send_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        lock = self._send_locks.get(loop)
+        if lock is None:
+            lock = self._send_locks[loop] = asyncio.Lock()
+        return lock
+
+    async def _send_deferred(self) -> bool:
+        """Deliver queued entries to the deferred handlers without blocking the loop.
+
+        Serialised per loop so overlapping flushes cannot swap two batches. A
+        handler that logs through this logger while it is being written to is
+        recognised (``_sending``) and its entries wait for the next send instead
+        of deadlocking on the lock. If the send is cancelled (``asyncio.run``
+        cancelling its tasks at exit) the batch goes back to the front of the
+        queue, so the exit flush still delivers it. A batch that was already on
+        the wire when cancelled may then be sent twice: at-least-once.
+        """
+        if _sending.get():
             return True
-
-        entries_to_flush = self.buffer.copy()
-        self.buffer.clear()
-
-        success = True
-        for handler in self.handlers:
-            filtered = [
-                e for e in entries_to_flush if handler.config.level.should_log(e.level)
-            ]
+        async with self._send_lock():
+            success = True
+            token = _sending.set(True)
             try:
-                if filtered and not await handler.write(filtered):
-                    success = False
-                if not await handler.flush():
-                    success = False
-            except Exception as e:  # noqa: BLE001
-                print(  # noqa: T201  # last resort: the logger itself failed
-                    f"[crew_logger.logger] log handler {type(handler).__name__} failed "
-                    f"during flush, continuing: {e}",
-                    file=sys.stderr,
-                )
-                success = False
+                for handler in [h for h in self.handlers if not h.writes_inline]:
+                    entries = self._take(handler)
+                    if not entries:
+                        continue
+                    try:
+                        if not await handler.write(entries):
+                            success = False
+                        if not await handler.flush():
+                            success = False
+                    except asyncio.CancelledError:
+                        self._requeue(handler, entries)
+                        raise
+                    except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
+                        _report_handler_failure(handler, e)
+                        success = False
+            finally:
+                _sending.reset(token)
+            return success
 
-        return success
+    def _flush_at_exit(self, deadline: Optional[float] = None) -> int:
+        """Last-chance delivery at interpreter exit. Blocking, no event loop needed.
+
+        Uses ``write_blocking`` so a handler does not depend on an executor that
+        the interpreter has already shut down. Each blocking write runs on a
+        daemon thread that is abandoned when ``deadline`` (a ``time.monotonic``
+        value) passes. Returns the number of entries that were not delivered.
+        """
+        self._drain_to_inline()
+        dropped = 0
+        for handler in list(self._deferred):
+            entries = self._take(handler)
+            if not entries:
+                continue
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                dropped += len(entries)
+                continue
+            outcome: List[BaseException] = []
+
+            def work(
+                h: LogHandler = handler,
+                batch: List[LogEntry] = entries,
+                errors: List[BaseException] = outcome,
+            ) -> None:
+                try:
+                    h.write_blocking(batch)
+                except Exception as e:  # noqa: BLE001  # a handler must never take the caller down
+                    errors.append(e)
+
+            thread = threading.Thread(target=work, daemon=True)
+            thread.start()
+            thread.join(remaining)
+            if thread.is_alive():
+                dropped += len(entries)
+            elif outcome:
+                _report_handler_failure(handler, outcome[0])
+        return dropped
+
+    def _reset_after_fork(self) -> None:
+        """Child side of ``os.fork``: forget the parent's pending work.
+
+        The parent still owns and will deliver its buffered and queued entries;
+        a child that kept them would deliver them again at exit. The locks may
+        have been held by a thread that does not exist in the child, so they are
+        replaced, not released.
+        """
+        self._lock = threading.RLock()
+        self.buffer = []
+        self._deferred = {}
+        self._send_locks = weakref.WeakKeyDictionary()
+        self._pending_sync_tasks = set()
+        self.flush_task = None
+        for handler in self.handlers:
+            handler.after_fork()
 
     async def _await_pending_sync_writes(self) -> None:
         """Wait for sync-method writes scheduled on this loop.
@@ -561,15 +737,47 @@ class CrewLogger:
         return await self.log(LogLevel.CRITICAL, message, **context)
 
     # Synchronous level methods. Use these only from sync code; async code keeps
-    # ``await logger.info(...)``. They share one bridge, ``_drive_emit``.
+    # ``await logger.info(...)``.
     def log_sync(self, level: LogLevel, message: str, **context: Any) -> None:
         """Synchronous :meth:`log`; returns ``None``.
 
-        With no running loop in this thread the write completes (and flushes)
-        before this returns. With a loop running it is scheduled without
-        blocking, and ``await logger.flush()`` / ``close()`` waits for it.
+        When this returns, the entry has been handed to the console and file
+        handlers, in call order, whether or not an event loop is running: those
+        are local writes and are done inline. Entries buffered earlier by
+        ``await logger.info(...)`` are handed over first, so order is kept.
+
+        Handlers that do network I/O are never called on the event loop. Their
+        entries are queued and sent by the batch trigger, the interval flush,
+        ``flush()``/``close()`` and at interpreter exit. With no loop running in
+        this thread they are sent before this returns.
+
+        Raises whatever building the entry raises (for example an invalid level).
+        A handler that fails is reported on stderr, not raised.
         """
-        _drive_emit(self, lambda: self.log(level, message, **context))
+        entry = self._make_entry(level, message, context)
+        if entry is None:
+            return
+        with self._lock:
+            self.buffer.append(entry)
+        self._drain_to_inline()
+        self._deliver_deferred_from_sync()
+
+    def _deliver_deferred_from_sync(self) -> None:
+        """Send queued entries after a ``*_sync`` call, never blocking a running loop."""
+        if not self._pending():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # No loop in this thread: nothing to block, so deliver before returning.
+            asyncio.run(self._send_deferred())
+            return
+        self._ensure_flush_task()
+        if self._pending() >= self.config.batch_size:
+            task = loop.create_task(self._send_deferred())
+            self._pending_sync_tasks.add(task)
+            task.add_done_callback(self._pending_sync_tasks.discard)
+            task.add_done_callback(_report_sync_write_failure)
 
     def debug_sync(self, message: str, **context: Any) -> None:
         """Synchronous :meth:`debug`."""
@@ -651,12 +859,16 @@ class CrewLogger:
         Note:
             Failing to call close() may result in lost log entries.
         """
-        # Cancel flush task
-        if hasattr(self, "flush_task") and self.flush_task:
-            self.flush_task.cancel()
-            # Awaiting a task we just cancelled always raises CancelledError.
-            with contextlib.suppress(asyncio.CancelledError):
-                await self.flush_task
+        # Cancel the interval flush if it runs on this loop (a task on another
+        # loop cannot be awaited from here; it ends with that loop).
+        task = self.flush_task
+        if task is not None:
+            if task.get_loop() is asyncio.get_running_loop():
+                task.cancel()
+                # Awaiting a task we just cancelled always raises CancelledError.
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+            self.flush_task = None
 
         # Final flush (also awaits pending scheduled sync writes)
         await self.flush()
@@ -666,8 +878,71 @@ class CrewLogger:
             await handler.close()
 
 
+def _report_handler_failure(handler: LogHandler, exc: BaseException) -> None:
+    """Report a failed handler write on stderr and carry on."""
+    print(  # noqa: T201  # last resort: the logger itself failed
+        f"[crew_logger.logger] log handler {type(handler).__name__} failed "
+        f"during write, continuing: {type(exc).__name__}: {exc}",
+        file=sys.stderr,
+    )
+
+
+_LIVE_LOGGERS: weakref.WeakSet[CrewLogger] = weakref.WeakSet()
+
+
+_sending: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "crew_logger_sending", default=False
+)
+
+DEFAULT_EXIT_FLUSH_SECONDS = 5.0
+
+
+def _exit_flush_budget() -> float:
+    """Total seconds the exit flush may take, across all loggers and handlers.
+
+    ``CREW_LOGGER_EXIT_FLUSH_SECONDS`` overrides the default of 5. A container
+    usually gives a process about 10 seconds between SIGTERM and SIGKILL.
+    """
+    raw = os.getenv("CREW_LOGGER_EXIT_FLUSH_SECONDS")
+    if raw is None:
+        return DEFAULT_EXIT_FLUSH_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return DEFAULT_EXIT_FLUSH_SECONDS
+
+
+def _flush_all_at_exit() -> None:
+    """atexit hook: hand every live logger's pending entries to its handlers.
+
+    One time budget covers all loggers and handlers. When it runs out, the
+    entries not yet delivered are counted and reported on stderr.
+    """
+    budget = _exit_flush_budget()
+    deadline = time.monotonic() + budget
+    dropped = 0
+    for logger in list(_LIVE_LOGGERS):
+        dropped += logger._flush_at_exit(deadline)
+    if dropped:
+        print(  # noqa: T201  # last resort: the logger itself failed
+            f"[crew_logger.logger] exit flush gave up after {budget:g}s; "
+            f"dropped {dropped} entries",
+            file=sys.stderr,
+        )
+
+
+def _reset_all_after_fork() -> None:
+    for logger in list(_LIVE_LOGGERS):
+        logger._reset_after_fork()
+
+
+atexit.register(_flush_all_at_exit)
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_all_after_fork)
+
+
 def _report_sync_write_failure(task: "Task[Any]") -> None:
-    """Done callback: surface a failed scheduled write on stderr, never swallow it."""
+    """Done callback: surface a failed scheduled send on stderr, never swallow it."""
     if task.cancelled():
         return
     exc = task.exception()

@@ -134,9 +134,15 @@ Log a CRITICAL level message.
 await logger.critical("System failure", component="database")
 ```
 
+##### `info_sync(...)`, `log_sync(...)` and the other `*_sync` methods
+
+Synchronous variants of the level methods. When they return, the entry has been written to the console and
+file handlers in call order, inside or outside an event loop. Network handlers are queued, never called on
+the loop's thread. See [When is a line written?](./usage.md#when-is-a-line-written).
+
 ##### `async flush() -> bool`
 
-Flush buffered log entries to all handlers.
+Flush buffered log entries to all handlers, including queued network deliveries.
 
 **Returns:** `bool` - True if all handlers flushed successfully
 
