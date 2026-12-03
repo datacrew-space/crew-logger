@@ -146,6 +146,12 @@ class CrewLogger:
         # the duration of a write, on the caller's thread for ``*_sync`` calls
         # and on the writer thread for awaited ones.
         self._io_lock = threading.RLock()
+        # Entries whose awaiting caller was cancelled or timed out before the
+        # writer got to them. They are still written, but only this many are kept
+        # (``max_buffer_size``) while the writer is stalled. Guarded by ``_lock``.
+        self._abandoned: List[LogEntry] = []
+        # Entries dropped from ``_abandoned`` over the logger's life.
+        self.dropped_entries = 0
         # Single thread that writes awaited entries, so a slow stdout or disk
         # never blocks the event loop. Created on first use.
         self._writer: Optional[ThreadPoolExecutor] = None
@@ -469,10 +475,40 @@ class CrewLogger:
 
         # Written to the console and file handlers on the writer thread; the
         # loop keeps running while it does. Network handlers are queued.
-        success = await self._drain_off_loop()
+        try:
+            success = await self._drain_off_loop()
+        except asyncio.CancelledError:
+            self._abandon(entry)
+            raise
         if self._pending() >= self.config.batch_size:
             success = await self._send_deferred() and success
         return success
+
+    def _abandon(self, entry: LogEntry) -> None:
+        """Note that ``entry``'s caller gave up while it is still waiting for the writer.
+
+        The write still happens. If the writer is stalled and more than
+        ``max_buffer_size`` such entries pile up, the oldest are dropped and
+        counted (``dropped_entries``, reported on stderr). Entries whose caller
+        is still waiting, and ``*_sync`` entries, are never dropped.
+        """
+        with self._lock:
+            if not any(e is entry for e in self.buffer):
+                return  # already written
+            self._abandoned.append(entry)
+            excess = len(self._abandoned) - self.config.max_buffer_size
+            if excess <= 0:
+                return
+            doomed = self._abandoned[:excess]
+            del self._abandoned[:excess]
+            self.buffer[:] = [e for e in self.buffer if not any(e is d for d in doomed)]
+            self.dropped_entries += excess
+        print(  # noqa: T201  # last resort: the logger itself failed
+            f"[crew_logger.logger] dropped {excess} log entries from cancelled "
+            f"awaits: the writer is stalled and {self.config.max_buffer_size} are kept "
+            f"({self.dropped_entries} dropped so far)",
+            file=sys.stderr,
+        )
 
     async def flush(self) -> bool:
         """
@@ -558,6 +594,7 @@ class CrewLogger:
                     return True
                 entries = self.buffer.copy()
                 self.buffer.clear()
+                self._abandoned.clear()
                 live = set(self.handlers)
                 for stale in [h for h in self._deferred if h not in live]:
                     del self._deferred[stale]
@@ -700,6 +737,7 @@ class CrewLogger:
         self._lock = threading.RLock()
         self._io_lock = threading.RLock()
         self._writer = None
+        self._abandoned = []
         self.buffer = []
         self._deferred = {}
         self._send_locks = weakref.WeakKeyDictionary()

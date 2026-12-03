@@ -480,7 +480,15 @@ Awaited and sync calls take the same path, so order is the order of the calls.
   reads) holds up the coroutine that logged, and every later log call, but other coroutines keep running.
   `*_sync` calls write on the caller's thread and wait for the same lock, so they stay in order with awaited
   calls.
-- If the task awaiting `log()` is cancelled, the line is still written, exactly once, and in order.
+- If the task awaiting `log()` is cancelled, the line is still written, exactly once, and in order. While
+  the writer is stalled, at most `max_buffer_size` lines left behind by cancelled or timed-out awaits are kept.
+  The oldest beyond that are dropped, counted in `logger.dropped_entries` and reported on stderr. Lines whose
+  caller is still waiting, and `*_sync` lines, are never dropped.
+- A `*_sync` call made on the event loop's thread blocks the loop while the writer is stuck, because it
+  waits for the same write lock. Use `await` inside async code.
+- If stdout is a pipe that nobody reads, interpreter exit can hang. That is true with or without this logger
+  (the interpreter flushes stdout at exit); the logger's own exit hook gives up after its time budget, but it
+  cannot free a thread blocked in the operating system's write.
 - Each call does its own console write (stdout is flushed) and file append. An awaited call also pays a
   thread hop. Measured on one machine, 10,000 lines: console 19 us per call before (buffered) and about 135 us
   now; file 27 us before and about 375 us now. A `*_sync` call is unchanged (about 20 us console, 200 us file).
