@@ -59,8 +59,11 @@ Use a Conventional Commits title (`fix:`, `feat:`, `docs:`, `ci:` ...) for commi
 
 - Python 3.13 is the minimum (`requires-python >=3.13`). Do not add code or CI jobs for older versions.
 - Do not edit `ruff-base.toml` (a verbatim copy of a shared file; the lint job checks drift). Repo rules go in `ruff.toml`.
-- Do not add a publish or deploy workflow, a self-hosted runner, `pull_request_target`, secrets or variables.
+- Do not add a publish or deploy workflow, a self-hosted runner, `pull_request_target`, or any secret or variable
+  beyond the standard CI app ones. Workflows may use the standard CI app secrets and switches. Only the owner may
+  create them or turn them on.
   Pull requests may come from forks, so CI runs on GitHub-hosted runners only.
+- The CI app workflows follow the app-baseline scaffold. Comment each deviation in the workflow file.
 - Do not bump the `ci-workflows` pin in one place: `uses:`, `tooling-ref` and the pre-commit `rev` change together.
 - Do not log through `print` in library code, catch bare `Exception` around domain operations, or add
   function-local imports.
