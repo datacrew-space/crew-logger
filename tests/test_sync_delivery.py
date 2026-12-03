@@ -215,9 +215,8 @@ def test_redaction_still_applies_to_inline_writes(tmp_path):
 
     async def run() -> None:
         log = CrewLogger(_console_and_file(path), "t")
-        log.info_sync(
-            "with secret", extra={"api_key": "fake-secret-value"}
-        )  # pragma: allowlist secret
+        fake = {"api_key": "fake-secret-value"}  # pragma: allowlist secret
+        log.info_sync("with secret", extra=fake)
 
     asyncio.run(run())
     assert "fake-secret-value" not in path.read_text()
