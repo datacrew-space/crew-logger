@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Fixed: a `*_sync` call (`log.warning_sync(...)`, `log_sync`, the `@log_call` sync path, `LLMCall.finish_sync`)
+  made inside a running event loop only scheduled a task that buffered the entry, so nothing was printed
+  on return, nor on the interval, only after `await log.flush()`. The entry is now written to the console
+  and file handlers before the call returns, in call order, with or without a loop. Network handlers are
+  queued off the event loop (never blocked on) and sent on a full batch, the interval flush,
+  `flush()`/`close()` and at interpreter exit. See "When is a line written?" in `docs/usage.md`.
+- Fixed: the console handler did not flush stdout, so with a piped stdout (a container, a process manager)
+  lines were lost when the process was killed. It now flushes after every batch.
+- Fixed: the interval flush never restarted after the loop it started on was closed (a logger built under
+  one `asyncio.run` and used under the next); it is now restarted on the current loop.
+- Fixed: entries still buffered at normal interpreter exit are now delivered (an `atexit` hook, blocking
+  writes). Previously they were dropped unless the program called `await logger.close()`.
+- Changed: a `*_sync` call that cannot build its entry (for example an invalid level) now raises in a running
+  loop too; it used to print `sync log write failed` on stderr. A handler that fails is still reported on
+  stderr, not raised.
+- Fixed (found in review of the above): a handler that logs through its own logger no longer deadlocks at a
+  full batch; a send cancelled when its loop ends is put back and delivered at exit instead of lost; the
+  exit flush has one total budget (5 s, `CREW_LOGGER_EXIT_FLUSH_SECONDS`) and reports dropped entries; a
+  forked child no longer redelivers the parent's pending entries (`LogHandler.after_fork`).
+- Added: `LogHandler.writes_inline` and `LogHandler.write_blocking()` (default: runs `write` on a private
+  loop; overridden by the console, file, HTTP, Datadog and LangSmith handlers). Custom handlers are unchanged:
+  they are treated as remote. `await logger.info(...)` still only buffers; see the usage doc for what it
+  guarantees.
+
 - Breaking: the package is renamed. The distribution is `crew-logger` and the import is `crew_logger`
   (was `cl` for both). There is no `cl` shim; `cl` 1.x wheels are untouched. Also renamed:
   `CL_DEFAULT_LOG_PATH` is now `CREW_LOGGER_DEFAULT_LOG_PATH` (no fallback to the old name), the default log

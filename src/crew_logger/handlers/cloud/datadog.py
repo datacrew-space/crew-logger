@@ -194,6 +194,10 @@ class DatadogHandler(CloudHandler):
         except (TypeError, ValueError, OSError, ImportError):
             return False
 
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        """Send now on the calling thread (used at interpreter exit)."""
+        return bool(self._send_logs_simple_api(entries))
+
     async def _send_to_cloud(self, entries: List[LogEntry]) -> bool:
         """Send log entries to Datadog using direct HTTP API"""
 

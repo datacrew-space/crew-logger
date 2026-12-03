@@ -86,8 +86,13 @@ Things to know on day one:
   `critical_sync`, `log_sync`). Calling an async method without `await` logs nothing.
 - Extra keyword arguments become fields in the record (under `extra`). Use them for context instead of
   building a long message string.
-- Entries are buffered and written in batches. Call `await logger.close()` (or `flush()`) before the
-  program exits, or the last entries can be lost.
+- What a call guarantees when it returns (details in [Usage](docs/usage.md#when-is-a-line-written)):
+  `logger.warning_sync(...)` has written the entry to the console and the file, in call order, even
+  inside a running event loop. `await logger.warning(...)` only buffers it; it is written by the next
+  `*_sync` call, `await logger.flush()`/`close()`, a full batch, the interval flush or normal interpreter
+  exit, so a process that is killed can lose it. Network handlers (HTTP, Datadog, LangSmith) never block
+  the event loop: their entries are queued and sent on a batch, the interval, `flush()`/`close()` and at
+  exit. Call `await logger.close()` before the program exits.
 - The app name is prefixed: `my_app` is recorded as `crew_logger.my_app`.
 - `format="json"` (the default) prints the full record as JSON. `format="text"` prints the message line
   (and the error text) only, so fields passed as keyword arguments are not shown there.
@@ -199,6 +204,7 @@ crew-logger 2.0.0 renames the package. Nothing else about the API changes in thi
 | Submodules | `cl.handlers.base`, `cl.redaction`, ... | `crew_logger.handlers.base`, `crew_logger.redaction`, ... |
 | Default log path variable | `CL_DEFAULT_LOG_PATH` | `CREW_LOGGER_DEFAULT_LOG_PATH` (the old name is ignored) |
 | Default log file | `/logs/cl.log` | `/logs/crew_logger.log` |
+| stderr prefix of the logger's own warnings | `[cl.logger] ...` | `[crew_logger.logger] ...` (anything that matches on the old text must change) |
 | LangSmith defaults | project `cl`, tag `cl` | project `crew-logger`, tag `crew-logger` |
 | mypy override | `module = "cl.*"` | `module = "crew_logger.*"` |
 

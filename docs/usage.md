@@ -463,6 +463,31 @@ Need logging?
 | Errors | `ERROR` |
 | Critical failures | `CRITICAL` |
 
+## When is a line written?
+
+| Call | When it returns | Written to console and file | Network handlers (HTTP, Datadog, LangSmith) |
+|---|---|---|---|
+| `logger.info_sync(...)` (any `*_sync`), with or without a running loop | The entry is already written | Yes, in call order, before it returns | Queued; sent on a full batch, the interval flush, `flush()`/`close()` and at interpreter exit. With no loop running they are sent before it returns |
+| `await logger.info(...)` | The entry is buffered | By the next `*_sync` call, a full batch (`batch_size`), the interval flush (`flush_interval`), `await logger.flush()`/`close()` or interpreter exit | Same triggers |
+
+- `*_sync` hands entries buffered by earlier `await` calls over first, so order is the order of the calls.
+- Network I/O never happens on the event loop's thread from a `*_sync` call. The cost of that guarantee
+  is that a remote delivery can be lost if the process is killed (no `atexit`) before the next trigger.
+- A handler you write yourself is treated as remote unless it sets `writes_inline = True` and implements
+  `write_blocking`. Do that only for quick local writes.
+- A handler that fails is reported on stderr and the call carries on. An entry that cannot be built (for
+  example an invalid level) raises from `*_sync`.
+- Entries pending at normal interpreter exit are delivered by an `atexit` hook, using blocking writes.
+  One time budget covers all loggers and handlers: 5 seconds, or `CREW_LOGGER_EXIT_FLUSH_SECONDS`. When it
+  runs out, stderr says how many entries were dropped. `kill -9`, a crash or `os._exit` skip the hook;
+  `await logger.close()` is still the right way to stop.
+- A send cancelled mid-flight (the loop ends while a batch is being sent) puts the batch back for the exit
+  flush, so delivery is at-least-once: a batch already on the wire may arrive twice.
+- A handler that logs through its own logger from `write` is allowed: its entries wait for the next send.
+- After `os.fork` the child starts with no pending entries; the parent still delivers its own.
+- Console and file writes happen under one lock, so a slow stdout (a full pipe) blocks every thread that
+  logs, and a log call made from a signal handler is written ahead of the batch in progress.
+
 ## Common mistakes
 
 1. **Missing `await`.** Every logging method is a coroutine; the `*_sync` variants exist for code outside

@@ -101,6 +101,16 @@ class HttpLogHandler(LogHandler):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._executor, self._post_sync, entries)
 
+    def after_fork(self) -> None:
+        """The parent's worker thread does not exist in the child."""
+        self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        """POST now, on the calling thread (used at interpreter exit)."""
+        if not entries:
+            return True
+        return self._post_sync(entries)
+
     async def flush(self) -> bool:
         return True
 
