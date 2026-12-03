@@ -25,6 +25,11 @@
   `max_buffer_size`; the oldest are dropped, counted in `logger.dropped_entries` and reported on stderr.
   Documented that a `*_sync` call on the loop thread blocks while the writer is stuck, and that exit can hang
   on a full stdout pipe. New Linux tests cover signal re-entry and fork after an awaited log.
+- Fixed: one entry that cannot be rendered (a message with a lone surrogate, an `extra` whose `__str__`
+  raises) made the console and file handlers lose the rest of its batch, and told the other awaiters
+  `False` (or `True` on older versions). Handlers now format and encode each entry on its own, skip the bad
+  one with a count and error type on stderr, and write the rest. Only the bad entry's own await returns
+  `False`. The HTTP, Datadog and LangSmith handlers skip a bad entry the same way.
 - Awaited log calls that arrive while the writer thread is busy now share one thread hop (at most 256 lines
   per write, no waiting for more). With 10 concurrent coroutines a line costs about 35 us to the console and
   69 us to a file instead of 91 and 280; one coroutine at a time is unchanged. Order, exactly-once on

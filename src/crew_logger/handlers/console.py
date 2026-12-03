@@ -6,7 +6,7 @@ from typing import List
 from ..client.enums import LogLevel
 from ..client.models import LogEntry
 from ..color_utils import colorize
-from .base import LogHandler
+from .base import LogHandler, render_each
 
 # Default color mapping for log levels
 # Using distinct colors with ANSI styles for better visual hierarchy
@@ -50,54 +50,53 @@ class ConsoleHandler(LogHandler):
         """Write entries to console"""
         return self.write_blocking(entries)
 
-    def write_blocking(self, entries: List[LogEntry]) -> bool:
-        """Write entries to console and flush stdout."""
-        try:
-            for entry in entries:
-                # Get the color to use (explicit or default)
-                color = self._get_color_for_entry(entry)
+    def _render(self, entry: LogEntry) -> str:
+        """Format one entry and check stdout can encode it. May raise."""
+        color = self._get_color_for_entry(entry)
+        if self.config.format == "json":
+            if self.config.pretty_print:
+                body = colorize(
+                    json.dumps(entry.to_dict(), indent=2, default=str), color
+                )
+                text = body + "\n" + "-" * 80 + "\n"
+            else:
+                text = colorize(entry.to_json(), color) + "\n"
+        else:
+            timestamp = colorize(f"[{entry.timestamp}]", "gray")
+            level = colorize(entry.level.value.upper(), color)
+            app_name = colorize(entry.app_name, "blue")
+            log_line = f"{timestamp} {level} {app_name}: {entry.message}"
+            error_message = None
+            error_stack = None
+            if entry.error and isinstance(entry.error, dict):
+                error_message = entry.error.get("message") or entry.error.get("type")
+                error_stack = entry.error.get("stack")
+            if error_message:
+                log_line = f"{log_line} | error={error_message}"
+            text = log_line + "\n"
+            if error_stack:
+                text += error_stack.rstrip() + "\n"
+        # Encoding is where a lone surrogate fails; find out now, per entry.
+        text.encode(
+            getattr(sys.stdout, "encoding", None) or "utf-8",
+            getattr(sys.stdout, "errors", None) or "strict",
+        )
+        return text
 
-                if self.config.format == "json":
-                    if self.config.pretty_print:
-                        # Pretty print JSON for development
-                        json_output = json.dumps(entry.to_dict(), indent=2, default=str)
-                        # Apply color to the entire JSON output
-                        json_output = colorize(json_output, color)
-                        print(json_output)
-                        print("-" * 80)  # Separator for readability
-                    else:
-                        json_output = entry.to_json()
-                        # Apply color to the entire JSON output
-                        json_output = colorize(json_output, color)
-                        print(json_output)
-                else:
-                    # Text format with enhanced colorization
+    def write_entries(self, entries: List[LogEntry]) -> List[LogEntry]:
+        """Render each entry on its own, then write the good ones once and flush.
 
-                    # Color different parts of the log line
-                    timestamp = colorize(f"[{entry.timestamp}]", "gray")
-                    level = colorize(entry.level.value.upper(), color)
-                    app_name = colorize(entry.app_name, "blue")
-
-                    log_line = f"{timestamp} {level} {app_name}: {entry.message}"
-                    error_message = None
-                    error_stack = None
-                    if entry.error and isinstance(entry.error, dict):
-                        error_message = entry.error.get("message") or entry.error.get(
-                            "type"
-                        )
-                        error_stack = entry.error.get("stack")
-
-                    if error_message:
-                        log_line = f"{log_line} | error={error_message}"
-
-                    print(log_line)
-                    if error_stack:
-                        print(error_stack.rstrip())
+        Returns the entries that were skipped because they could not be rendered.
+        """
+        rendered, rejected = render_each(self, entries, self._render)
+        if rendered:
+            sys.stdout.write("".join(text for _, text in rendered))
             sys.stdout.flush()
-            return True
-        except Exception as e:
-            print(f"Error writing to console: {e}")
-            raise
+        return rejected
+
+    def write_blocking(self, entries: List[LogEntry]) -> bool:
+        """Write entries to console and flush stdout. False if any was skipped."""
+        return not self.write_entries(entries)
 
     async def flush(self) -> bool:
         """Console output doesn't need flushing"""

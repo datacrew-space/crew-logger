@@ -490,7 +490,15 @@ Awaited and sync calls take the same path, so order is the order of the calls.
   The oldest beyond that are dropped, counted in `logger.dropped_entries` and reported on stderr. Lines whose
   caller is still waiting, and `*_sync` lines, are never dropped.
 - A `*_sync` call made on the event loop's thread blocks the loop while the writer is stuck, because it
-  waits for the same write lock. Use `await` inside async code.
+  waits for the same write lock. Use `await` inside async code. How long it waits is the writer's current
+  batch (up to the lines that were waiting when it started) plus its own line: entries are written in call
+  order, so a sync line cannot be written before the earlier awaited lines, and letting it in between groups
+  would not make it return sooner.
+- An entry that cannot be rendered is skipped, not retried: a message with a lone surrogate (not valid
+  UTF-8), or an `extra` whose `__str__` or `to_dict` raises. Every handler (console, file, HTTP, Datadog,
+  LangSmith) formats and encodes each entry on its own, writes the rest in one write, and reports on stderr
+  how many entries it skipped and the error type, never the content. Only the skipped entry's own `await`
+  returns `False`; the others in the same batch return `True`.
 - If stdout is a pipe that nobody reads, interpreter exit can hang. That is true with or without this logger
   (the interpreter flushes stdout at exit); the logger's own exit hook gives up after its time budget, but it
   cannot free a thread blocked in the operating system's write.
