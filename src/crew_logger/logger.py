@@ -38,6 +38,7 @@ import time
 import traceback
 import weakref
 from asyncio import Task
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from .client.enums import LogLevel
@@ -137,9 +138,17 @@ class CrewLogger:
         # One FIFO per deferred handler, so a cancelled or failed send puts back
         # exactly what that handler did not get (no duplicates to the others).
         self._deferred: Dict[LogHandler, List[LogEntry]] = {}
-        # Guards ``buffer`` and ``_deferred`` and serialises inline writes, so
-        # threads cannot interleave or reorder lines. Never held across an await.
+        # Guards ``buffer`` and ``_deferred`` only. Held for list operations,
+        # never across a write and never across an await.
         self._lock = threading.RLock()
+        # Serialises writes to the inline handlers (console, file), so threads
+        # cannot interleave or reorder lines. Taken outside ``_lock``. Held for
+        # the duration of a write, on the caller's thread for ``*_sync`` calls
+        # and on the writer thread for awaited ones.
+        self._io_lock = threading.RLock()
+        # Single thread that writes awaited entries, so a slow stdout or disk
+        # never blocks the event loop. Created on first use.
+        self._writer: Optional[ThreadPoolExecutor] = None
         # One asyncio.Lock per loop keeps deferred batches in order when flushes
         # overlap. Keyed weakly so a closed loop does not leak.
         self._send_locks: weakref.WeakKeyDictionary[Any, asyncio.Lock] = (
@@ -390,9 +399,14 @@ class CrewLogger:
         """
         Log a message with structured context.
 
-        Creates a log entry with the specified level, message, and context,
-        then adds it to the buffer. The buffer is flushed when it reaches
-        the configured batch_size.
+        Creates a log entry with the specified level, message, and context.
+        When the await returns, the entry has been written to the console and
+        file handlers, in call order, by a writer thread: the event loop is not
+        blocked by a slow stdout or disk. Cancelling the awaiting task does not
+        cancel the write; the line is still written exactly once. Handlers that
+        do network I/O get the entry queued, and it is sent when ``batch_size``
+        entries are waiting, on the interval flush, by ``flush()``/``close()``
+        and at interpreter exit.
 
         Args:
             level: The log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
@@ -419,7 +433,7 @@ class CrewLogger:
                   over the legacy ``logger`` context key
 
         Returns:
-            bool: True if the log was successfully buffered.
+            bool: True if every console and file handler accepted the entry.
 
         Example:
             >>> await logger.log(
@@ -434,6 +448,8 @@ class CrewLogger:
 
         Note:
             Messages below the configured log level are silently ignored.
+            ``max_buffer_size`` caps the network queue; ``batch_size`` is the
+            size of a network batch.
         """
 
         entry = self._make_entry(level, message, context)
@@ -442,20 +458,21 @@ class CrewLogger:
 
         self._ensure_flush_task()
 
-        # Prevent unbounded growth if flushes fail
-        if len(self.buffer) >= self.config.max_buffer_size:
-            await self._flush_buffer()
+        # Prevent unbounded growth of the network queue if sends keep failing.
+        if self._pending() >= self.config.max_buffer_size:
+            await self._send_deferred()
 
-        # Buffered: handed to the handlers by a flush (batch_size, the interval,
-        # flush(), close(), interpreter exit) or by the next ``*_sync`` call.
+        # Appended before the first await, so the order of calls is the order of
+        # lines, whichever thread writes them.
         with self._lock:
             self.buffer.append(entry)
-            full = len(self.buffer) >= self.config.batch_size
 
-        if full:
-            await self._flush_buffer()
-
-        return True
+        # Written to the console and file handlers on the writer thread; the
+        # loop keeps running while it does. Network handlers are queued.
+        success = await self._drain_off_loop()
+        if self._pending() >= self.config.batch_size:
+            success = await self._send_deferred() and success
+        return success
 
     async def flush(self) -> bool:
         """
@@ -489,41 +506,77 @@ class CrewLogger:
         Internal threshold and periodic flushes use this: a scheduled flush that
         waited on its siblings from inside ``log()`` would deadlock.
         """
-        success = self._drain_to_inline()
+        success = await self._drain_off_loop()
         return await self._send_deferred() and success
 
-    def _drain_to_inline(self) -> bool:
+    def _writer_pool(self) -> ThreadPoolExecutor:
+        with self._lock:
+            if self._writer is None:
+                self._writer = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="crew-logger-writer"
+                )
+            return self._writer
+
+    async def _drain_off_loop(self) -> bool:
+        """Run ``_drain_to_inline`` on the writer thread and wait for it.
+
+        Shielded: if the caller is cancelled the drain still runs, so an entry
+        already in the buffer is written exactly once. The one writer thread and
+        ``_io_lock`` keep awaited and sync writes in call order.
+        """
+        future = asyncio.get_running_loop().run_in_executor(
+            self._writer_pool(), self._drain_to_inline
+        )
+        future.add_done_callback(_retrieve_drain_result)
+        return await asyncio.shield(future)
+
+    def _drain_to_inline(self, lock_timeout: Optional[float] = None) -> bool:
         """Synchronously hand the buffer to the inline handlers, in order.
 
-        Inline handlers (``LogHandler.writes_inline``: console, file) do local,
-        quick writes, so they are called directly and block for the write only.
-        Entries are then queued for the deferred handlers (anything that does
-        network I/O). Order holds because the buffer is only ever drained from
-        the front, under ``_lock``, and every entry is appended to it in call
-        order. The buffer is emptied before any handler runs, so a call made
-        from inside a handler (a signal handler that logs) sees only its own
-        entry and cannot repeat a batch.
+        Inline handlers (``LogHandler.writes_inline``: console, file) do local
+        writes, so they are called directly. Entries are then queued for the
+        deferred handlers (anything that does network I/O). Order holds because
+        the buffer is only drained from the front, under ``_io_lock``, and every
+        entry is appended to it in call order. The buffer is emptied before any
+        handler runs, so a call made from inside a handler (a signal handler
+        that logs) sees only its own entry and cannot repeat a batch.
 
-        ``_lock`` is held across the writes: a slow stdout blocks every thread
-        that logs, by design (it is what keeps lines whole and ordered).
+        ``_io_lock`` is held across the writes: a slow stdout makes every thread
+        that logs wait, by design (it keeps lines whole and ordered). The event
+        loop is not one of them: awaited calls come here on the writer thread.
+        ``lock_timeout`` lets the exit hook give up instead of waiting forever
+        on a writer stuck on a full pipe; it then returns False with the buffer
+        untouched.
         """
-        with self._lock:
-            if not self.buffer:
-                return True
-            entries = self.buffer.copy()
-            self.buffer.clear()
+        if not self._io_lock.acquire(
+            timeout=-1 if lock_timeout is None else lock_timeout
+        ):
+            return False
+        try:
+            with self._lock:
+                if not self.buffer:
+                    return True
+                entries = self.buffer.copy()
+                self.buffer.clear()
+                live = set(self.handlers)
+                for stale in [h for h in self._deferred if h not in live]:
+                    del self._deferred[stale]
+                for handler in self.handlers:
+                    if not handler.writes_inline:
+                        filtered = [
+                            e
+                            for e in entries
+                            if handler.config.level.should_log(e.level)
+                        ]
+                        if filtered:
+                            self._deferred.setdefault(handler, []).extend(filtered)
             success = True
-            live = set(self.handlers)
-            for stale in [h for h in self._deferred if h not in live]:
-                del self._deferred[stale]
             for handler in self.handlers:
+                if not handler.writes_inline:
+                    continue
                 filtered = [
                     e for e in entries if handler.config.level.should_log(e.level)
                 ]
-                if not handler.writes_inline:
-                    if filtered:
-                        self._deferred.setdefault(handler, []).extend(filtered)
-                    continue
                 try:
                     if filtered and not handler.write_blocking(filtered):
                         success = False
@@ -531,6 +584,8 @@ class CrewLogger:
                     _report_handler_failure(handler, e)
                     success = False
             return success
+        finally:
+            self._io_lock.release()
 
     def _pending(self) -> int:
         """Entries waiting for the busiest deferred handler."""
@@ -599,8 +654,12 @@ class CrewLogger:
         daemon thread that is abandoned when ``deadline`` (a ``time.monotonic``
         value) passes. Returns the number of entries that were not delivered.
         """
-        self._drain_to_inline()
         dropped = 0
+        timeout = None if deadline is None else max(deadline - time.monotonic(), 0.0)
+        if not self._drain_to_inline(lock_timeout=timeout):
+            with self._lock:
+                dropped += len(self.buffer)
+                self.buffer.clear()
         for handler in list(self._deferred):
             entries = self._take(handler)
             if not entries:
@@ -639,6 +698,8 @@ class CrewLogger:
         replaced, not released.
         """
         self._lock = threading.RLock()
+        self._io_lock = threading.RLock()
+        self._writer = None
         self.buffer = []
         self._deferred = {}
         self._send_locks = weakref.WeakKeyDictionary()
@@ -939,6 +1000,12 @@ def _reset_all_after_fork() -> None:
 atexit.register(_flush_all_at_exit)
 if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_reset_all_after_fork)
+
+
+def _retrieve_drain_result(future: "Future[Any]") -> None:
+    """Done callback: mark a writer-thread failure as seen (it is reported by the caller)."""
+    if not future.cancelled():
+        future.exception()
 
 
 def _report_sync_write_failure(task: "Task[Any]") -> None:
