@@ -1,5 +1,8 @@
 # AGENTS.md
 
+Parent repo: `datacrew-space/app-baseline`. Read its [`AGENTS.md`](https://github.com/datacrew-space/app-baseline/blob/main/AGENTS.md)
+before setting up or changing CI, CI agents or tickets.
+
 crew-logger is an async-first structured logging library for Python (distribution `crew-logger`, import `crew_logger`,
 version in `pyproject.toml`) with a sibling TypeScript package in `ts/`. It hides secrets by name in
 everything it writes. The repository is private today and will become public: write nothing here, in
