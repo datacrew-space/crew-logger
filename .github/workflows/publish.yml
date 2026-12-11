@@ -92,5 +92,5 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - run: uv publish --trusted-publishing always "dist-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"/*
+      - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ "dist-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"/*
         shell: bash

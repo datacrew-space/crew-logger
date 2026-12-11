@@ -31,7 +31,8 @@ It starts in one of two ways:
   fails the tag check. Use this when the release did not start the run.
 
 The tag must contain `publish.yml`, so a tag made before the workflow reached `main` cannot be published.
-PyPI never accepts the same file name twice: to replace a bad release, release a new version.
+PyPI never accepts the same file name twice: to replace a bad release, release a new version. If an upload
+stops half way, re-run the failed job; files already on PyPI are skipped.
 
 The run uses `ubuntu-latest`, unless the person who started it is listed in `CI_TRUSTED_ACTORS` and
 `CI_RUNS_ON` is set; then it uses that runner.
