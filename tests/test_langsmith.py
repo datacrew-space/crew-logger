@@ -54,11 +54,9 @@ def test_langsmith_handler_sends_events(monkeypatch):
     assert first_event["extra"]["log_entry"]["extra"]["details"] == "payload"
 
 
-def test_missing_langsmith_hint_does_not_point_at_unrelated_pypi_package(monkeypatch):
-    # crew-logger is not on PyPI, so the hint must install from the git URL, not by bare name.
+def test_missing_langsmith_hint_installs_the_extra_from_pypi(monkeypatch):
     monkeypatch.setitem(sys.modules, "langsmith", None)  # makes the import fail
     with pytest.raises(LogHandlerError) as excinfo:
         LangSmithHandler(LangSmithLogConfig(api_key="test-key"))
     message = str(excinfo.value)
-    assert "pip install crew-logger[" not in message
-    assert "git+https://github.com/datacrew-space/crew-logger" in message
+    assert 'pip install "crew-logger[langsmith]"' in message
