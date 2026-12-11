@@ -1,0 +1,3 @@
+# The tests read files that the sdist does not carry (examples/, .github/, uv.lock), so they
+# cannot pass from it. Run them from a clone.
+prune tests

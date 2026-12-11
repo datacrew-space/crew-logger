@@ -12,23 +12,23 @@ A step-by-step introduction to the crew-logger library.
 ### Basic Installation
 
 ```bash
-pip install "git+https://github.com/datacrew-space/crew-logger"
+pip install crew-logger
 ```
 
 ### With Optional Dependencies
 
 ```bash
 # With Datadog support
-pip install "crew-logger[datadog] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[datadog]"
 
 # With LangSmith support
-pip install "crew-logger[langsmith] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[langsmith]"
 
 # With development tools
-pip install "crew-logger[dev] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[dev]"
 
 # With all extras
-pip install "crew-logger[all] @ git+https://github.com/datacrew-space/crew-logger"
+pip install "crew-logger[all]"
 ```
 
 ### From Source
