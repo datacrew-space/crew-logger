@@ -52,17 +52,20 @@ cd ts && npm ci && npm test && npm run build
 ## Releases
 
 release-please releases the Python package only, at the repository root, from Conventional Commit titles on
-`main`. The result is a tag and a GitHub release: there is no publish job. See `docs/releasing.md`.
+`main`. The result is a tag and a GitHub release. `publish.yml` then uploads the Python package to PyPI
+with trusted publishing. See `docs/releasing.md`.
 Use a Conventional Commits title (`fix:`, `feat:`, `docs:`, `ci:` ...) for commits and pull requests.
 
 ## Do not
 
 - Python 3.13 is the minimum (`requires-python >=3.13`). Do not add code or CI jobs for older versions.
 - Do not edit `ruff-base.toml` (a verbatim copy of a shared file; the lint job checks drift). Repo rules go in `ruff.toml`.
-- Do not add a publish or deploy workflow, a self-hosted runner, `pull_request_target`, or any secret or variable
-  beyond the standard CI app ones. Workflows may use the standard CI app secrets and switches. Only the owner may
-  create them or turn them on.
-  Pull requests may come from forks, so CI runs on GitHub-hosted runners only.
+- Do not add another publish or deploy workflow, `pull_request_target`, or any secret or variable beyond the
+  standard CI app ones. Workflows may use the standard CI app secrets and switches. Only the owner may create them
+  or turn them on.
+- Pull requests may come from forks, so pull request workflows run on GitHub-hosted runners only. `release.yml`
+  and `publish.yml` never run on pull requests; only they may use the runner in `CI_RUNS_ON`.
+- Do not rename `publish.yml` or its `pypi` environment: PyPI's trusted publisher names both.
 - The CI app workflows follow the app-baseline scaffold. Comment each deviation in the workflow file.
 - Do not bump the `ci-workflows` pin in one place: `uses:`, `tooling-ref` and the pre-commit `rev` change together.
 - Do not log through `print` in library code, catch bare `Exception` around domain operations, or add
