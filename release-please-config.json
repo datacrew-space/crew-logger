@@ -4,7 +4,6 @@
   "include-component-in-tag": false,
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": false,
-  "bootstrap-sha": "0ab2ba29d8cc986b7853a9075141477f6b6aa3bf",
   "packages": {
     ".": {
       "package-name": "crew-logger",

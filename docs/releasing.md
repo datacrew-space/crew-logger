@@ -50,7 +50,7 @@ Only the Python package `crew-logger`, at the repository root. The TypeScript pa
 
 | File | Holds |
 |---|---|
-| `.release-please-manifest.json` | the last released version (seeded at 1.7.0) |
+| `.release-please-manifest.json` | the last released version |
 | `pyproject.toml` | the package version, bumped by the release PR |
 | `uv.lock` | the package's own `crew-logger` entry, bumped by the release PR so `uv lock --check` still passes |
 | `src/crew_logger/__init__.py` | `__version__`, bumped by the release PR |
@@ -64,16 +64,13 @@ not yet run against this repository. If the import name ever differs from the di
 than hyphens versus underscores, add `# x-release-please-version` on that line and the path to
 `extra-files`.
 
-## The first release
+## The changelog
 
-No tag exists. The manifest says `1.7.0` (already released) and `bootstrap-sha` points at the commit that
-carries that version, so the first changelog starts after it. The Python floor was raised to 3.13 in a
-`feat!:` commit, so the first release PR proposes **2.0.0** (`bump-minor-pre-major` only softens breaking
-changes below 1.0). The pull request that raised it must be squash-merged with a title that keeps the `!`,
-or the breaking change is lost and release-please proposes 1.8.0. Remove `bootstrap-sha` after that release PR has merged.
+`v2.0.0` is the first tag and the first version on PyPI. release-please starts each new changelog after the
+latest release.
 
 `CHANGELOG.md` keeps its history. release-please inserts each new release above the newest numbered
-heading, below the hand-written `## Unreleased` section. Before merging the first release PR, move the
+heading, below the hand-written `## Unreleased` section. Before merging a release PR, move the
 bullets of `## Unreleased` under the new release heading (or delete the section if the release notes
 already cover them), so nothing is listed twice or left behind.
 
