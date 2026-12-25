@@ -4,9 +4,9 @@ This directory contains runnable example scripts demonstrating various features 
 
 ## Quick Start
 
-Install crew-logger first (it is not on PyPI; see the [main README](../README.md#install)):
+Install crew-logger first (see the [main README](../README.md#install)):
 ```bash
-pip install "crew-logger @ git+https://github.com/datacrew-space/crew-logger"
+pip install crew-logger
 ```
 
 Then run any example:

@@ -2,8 +2,8 @@
 
 Releases use [release-please](https://github.com/googleapis/release-please) through the shared
 workflow of `datacrew-space/ci-workflows` (its `docs/release.md` explains the details). A release is a
-git tag and a GitHub release. Nothing is published to a package index from this repository, and there
-is no publish job: do not add one without asking.
+git tag and a GitHub release; `.github/workflows/publish.yml` then uploads the Python package to
+[PyPI](https://pypi.org/project/crew-logger/).
 
 ## How a release happens
 
@@ -16,12 +16,30 @@ is no publish job: do not add one without asking.
 bumps the minor version too (`bump-minor-pre-major`). `docs`, `chore`, `ci`, `test`, `style` and
 `refactor` commits alone open no release PR.
 
+## How it reaches PyPI
+
+`publish.yml` is the caller every repository copies from `datacrew-space/ci-workflows`, whose
+`docs/publish-pypi.md` explains the steps, the checks and the failure cases. It builds the package from the
+tag, waits for `ci-ok` on that commit, checks that the tag is `v` plus the built version, and uploads with
+PyPI trusted publishing (OIDC). No PyPI token is stored. While the repository variable
+`PYPI_PUBLISH_ENABLED` is not `true`, every job is skipped.
+
+It starts in one of two ways:
+
+- **A GitHub release is published** by a person, or by release-please with `RELEASE_PLEASE_TOKEN` (below).
+  A release made with the default `GITHUB_TOKEN` starts **nothing**.
+- **A manual run on the tag:** `gh workflow run publish.yml --ref vX.Y.Z`. A manual run on a branch only
+  builds and checks the package; use it to rehearse a release.
+
+The run uses the runner in `CI_RUNS_ON` when the person who started it is listed in `CI_TRUSTED_ACTORS` and
+`CI_RUNNER_GATE` is `enforced`. Every other run uses `ubuntu-latest`.
+
 ## What is released
 
 Only the Python package `crew-logger`, at the repository root. The TypeScript package in `ts/`
 (`crew-logger-ts`, 0.1.1) is not in the manifest, for these reasons:
 
-- It is unpublished and has no publish job, so a tag for it would announce nothing a user can install.
+- It is unpublished and has no publish job of its own, so a tag for it would announce nothing a user can install.
 - It is still an experiment at 0.1.x; its version can be put under release-please later by adding a
   `ts` package to the config, which changes no existing file.
 - The root package lists `exclude-paths: ["ts"]`, so a commit that touches only `ts/` does not bump the
@@ -65,10 +83,17 @@ already cover them), so nothing is listed twice or left behind.
   release workflow has no GitHub-hosted fallback, so while the variable is unset the `release` job is
   skipped (not failed) and no release PR appears. The workflow never runs on pull requests, so fork
   code does not reach that runner.
+- Repository variable `PYPI_PUBLISH_ENABLED`: `true` turns publishing on.
+- Repository variables `CI_TRUSTED_ACTORS` (a JSON array of logins) and `CI_RUNNER_GATE` (`enforced`), both
+  optional: publish runs of those accounts then use `CI_RUNS_ON`.
+- On PyPI, a trusted publisher (a "pending publisher" before the first upload): project `crew-logger`,
+  owner `datacrew-space`, repository `crew-logger`, workflow `publish.yml`, environment `pypi`.
+- Settings, Environments: an environment named `pypi`, limited to `v*` tags and, if wanted, with a
+  required reviewer.
 - Repository secret `RELEASE_PLEASE_TOKEN`: a fine-grained token limited to this repository with
   contents, pull requests and issues set to read and write. Without it the release PR is opened with
   the default token and starts no checks; close and reopen it to start them. Never merge past missing
-  checks.
+  checks. Without it the release also does not start the publish run.
 - Settings, Actions, General: allow GitHub Actions to create and approve pull requests.
 - Branch protection: require `ci-ok` and `title / title`.
 

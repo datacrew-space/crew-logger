@@ -1,7 +1,7 @@
 # Release by release-please: Conventional Commits on main decide the next version, a standing release
 # PR carries the bump and the changelog, and merging it creates the tag and the GitHub release.
-# That is all it does. There is no publish or deploy job in this repository; do not add one without
-# asking. See docs/releasing.md.
+# That is all it does. Publishing to PyPI is a separate workflow, publish.yml. There is no deploy job.
+# See docs/releasing.md.
 #
 # Runner: this workflow runs only on pushes to main and manual runs, never on pull requests, so no
 # fork code reaches it, and it may use the runner from the repository variable CI_RUNS_ON (the shared
@@ -26,7 +26,7 @@ permissions: {}
 jobs:
   release:
     if: ${{ vars.CI_RUNS_ON != '' }}
-    uses: datacrew-space/ci-workflows/.github/workflows/release.yml@da4a2a816e0b4c6977d55ccb9dceae2d41db71b1
+    uses: datacrew-space/ci-workflows/.github/workflows/release.yml@667a2f5349840865acb72daa4d22cf182561a365
     # What release-please needs: the tag and release (contents), the release PR (pull-requests) and
     # its labels (issues). A job of a called workflow cannot hold more than the caller grants.
     permissions:
