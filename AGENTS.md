@@ -65,6 +65,7 @@ Use a Conventional Commits title (`fix:`, `feat:`, `docs:`, `ci:` ...) for commi
   Pull requests may come from forks, so CI runs on GitHub-hosted runners only.
 - The CI app workflows follow the app-baseline scaffold. Comment each deviation in the workflow file.
 - Do not bump the `ci-workflows` pin in one place: `uses:`, `tooling-ref` and the pre-commit `rev` change together.
+  Renovate opens one pull request that moves them all (`renovate.json`, shared preset); `tests/test_ci_pins.py` checks it.
 - Do not log through `print` in library code, catch bare `Exception` around domain operations, or add
   function-local imports.
 - Do not put private hostnames, people, email addresses or private-repository links in any file.
