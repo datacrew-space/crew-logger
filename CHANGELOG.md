@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/datacrew-space/crew-logger/compare/v2.0.0...v2.0.1) (2026-12-25)
+
+
+### Documentation
+
+* **license:** name DataCrew LLC as the copyright holder ([#29](https://github.com/datacrew-space/crew-logger/issues/29)) ([a612ae6](https://github.com/datacrew-space/crew-logger/commit/a612ae69337f1e48d96ba82c74a7c15e942d4d74))
+
 ## 2.0.0
 
 The package has a new name and is on PyPI, and a log call now writes its line before it returns. To upgrade
