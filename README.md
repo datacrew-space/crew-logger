@@ -185,7 +185,8 @@ asyncio.run(main())
 
 ## Migrating from 1.x
 
-crew-logger 2.0.0 renames the package. Nothing else about the API changes in this release.
+crew-logger 2.0.0 renames the package, needs Python 3.13 or newer, and writes console and file lines before
+a log call returns. This table lists what to change; the full list is in the 2.0.0 entry of the changelog.
 
 | | 1.x | 2.0.0 |
 |---|---|---|
@@ -198,6 +199,8 @@ crew-logger 2.0.0 renames the package. Nothing else about the API changes in thi
 | stderr prefix of the logger's own warnings | `[cl.logger] ...` | `[crew_logger.logger] ...` (anything that matches on the old text must change) |
 | LangSmith defaults | project `cl`, tag `cl` | project `crew-logger`, tag `crew-logger` |
 | mypy override | `module = "cl.*"` | `module = "crew_logger.*"` |
+| Python | 3.8 or newer | 3.13 or newer |
+| A `*_sync` call with an invalid entry (for example an unknown level) inside a running loop | Printed `sync log write failed` on stderr | Raises, as it already did without a loop |
 
 There is no `cl` compatibility package and no shim: `import cl` fails once you install 2.0.0. The old `cl`
 1.x wheels stay where they are, so pin them until you migrate. Uninstall `cl` before installing
