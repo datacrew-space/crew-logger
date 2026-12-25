@@ -3,9 +3,9 @@
 # The TypeScript package in ts/ has its own job below.
 #
 # Runner: GitHub-hosted only. Pull requests from forks run code the maintainers have not reviewed, so
-# this repository never uses a self-hosted runner and has no runner variable. No secrets are used.
+# pull request code never goes to a self-hosted runner. No secrets are used.
 # Do not add `pull_request_target`: it would give fork code a token.
-# There is no publish workflow in this repository; release.yml only tags and creates a GitHub release.
+# Publishing to PyPI is publish.yml; release.yml only tags and creates a GitHub release.
 # pr-title.yml is a separate workflow: it runs on pull requests only, so it is not part of `ci-ok`.
 name: CI
 
@@ -26,11 +26,11 @@ permissions:
 
 jobs:
   python:
-    uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@f975954087a3c4041e0ba18e99659c31d0f4b4fa
+    uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@667a2f5349840865acb72daa4d22cf182561a365
     with:
       runs-on: '"ubuntu-latest"'
       python-version: "3.13"
-      tooling-ref: f975954087a3c4041e0ba18e99659c31d0f4b4fa
+      tooling-ref: 667a2f5349840865acb72daa4d22cf182561a365
       pytest-args: tests/ -q --tb=short
       # Local-only hook: commit-identity checks the identity git would commit as, which a CI runner
       # does not have.

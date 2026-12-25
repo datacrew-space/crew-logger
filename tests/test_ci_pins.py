@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PINS = re.compile(
-    r"ci-workflows/\.github/workflows/[\w.-]+@(\S+)"
+    r"ci-workflows/(?:\.github/workflows|actions)/[\w.-]+@(\S+)"
     r"|tooling-ref:\s*(\S+)"
     r"|repo: https://github\.com/datacrew-space/ci-workflows\n\s*rev:\s*(\S+)"
 )
@@ -25,6 +25,9 @@ def test_all_ci_workflows_pins_are_one_commit():
     pins = {path.name: _pins(path.read_text(encoding="utf8")) for path in _files()}
     assert pins[".pre-commit-config.yaml"], "the pre-commit rev was not found"
     assert pins["ci.yml"], "the ci.yml pins were not found"
+    assert len(pins["publish.yml"]) == 5, (
+        "two workflows with a tooling-ref each, and one action"
+    )
     commits = {pin for found in pins.values() for pin in found}
     assert len(commits) == 1, pins
     assert re.fullmatch(r"[0-9a-f]{40}", commits.pop())

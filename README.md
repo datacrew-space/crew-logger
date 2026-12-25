@@ -1,7 +1,7 @@
 # crew-logger
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/datacrew-space/crew-logger/blob/main/LICENSE)
 
 Structured, async-first logging for Python services. You log a message plus named fields; crew-logger
 adds a timestamp, level, trace ids and the app name, hides secrets by name, and writes one JSON (or
@@ -17,29 +17,21 @@ bridge), and not a log server. The distribution name is `crew-logger` and the im
 
 | | |
 |---|---|
-| Version | 1.7.0 |
 | Python | 3.13 or newer |
 | Required packages | `pydantic`, `typing-extensions`, `requests` |
 | License | MIT |
 
 ## Install
 
-crew-logger is **not published to PyPI**: install it from source, or from Git with the `crew-logger`
-distribution name. The old distribution name `cl` is gone (see [Migrating from 1.x](#migrating-from-1x)).
-
 ```bash
-# From a clone of this repository:
-git clone https://github.com/datacrew-space/crew-logger
-cd crew-logger
-pip install .                 # or: uv pip install .
-pip install ".[llm]"          # optional: httpx transport for LLM call logging
-pip install ".[datadog]"      # optional: Datadog handler
-pip install ".[langsmith]"    # optional: LangSmith handler
-
-# Or straight from Git, if your Git credentials can read the repository:
-pip install "crew-logger @ git+https://github.com/datacrew-space/crew-logger"
-pip install "crew-logger[llm] @ git+https://github.com/datacrew-space/crew-logger"
+pip install crew-logger                 # or: uv add crew-logger
+pip install "crew-logger[llm]"          # optional: httpx transport for LLM call logging
+pip install "crew-logger[datadog]"      # optional: Datadog handler
+pip install "crew-logger[langsmith]"    # optional: LangSmith handler
 ```
+
+The distribution name is `crew-logger`. The old distribution name `cl` is gone (see
+[Migrating from 1.x](#migrating-from-1x)).
 
 Check that it worked:
 
@@ -86,7 +78,7 @@ Things to know on day one:
   `critical_sync`, `log_sync`). Calling an async method without `await` logs nothing.
 - Extra keyword arguments become fields in the record (under `extra`). Use them for context instead of
   building a long message string.
-- What a call guarantees when it returns (details in [Usage](docs/usage.md#when-is-a-line-written)):
+- What a call guarantees when it returns (details in [Usage](https://github.com/datacrew-space/crew-logger/blob/main/docs/usage.md#when-is-a-line-written)):
   `await logger.warning(...)` and `logger.warning_sync(...)` have both written the entry to the console and
   the file, in call order, even inside a running event loop. Network handlers (HTTP, Datadog, LangSmith)
   never block the event loop: their entries are queued and sent when `batch_size` wait, on the interval, on
@@ -99,18 +91,18 @@ Things to know on day one:
 
 | You want to... | Use | Runnable sample |
 |---|---|---|
-| See logs while developing, or move away from `print()` | `ConsoleLogConfig` (text or JSON) | [examples/print_to_console.py](examples/print_to_console.py) |
-| Keep a plain file | `create_file_config("logs/app.log")`, or both outputs with `create_console_file_config(...)` | [examples/custom_handlers.py](examples/custom_handlers.py) |
-| Open the logs in a spreadsheet | A small custom handler built on `LogHandler` | [examples/csv_handler.py](examples/csv_handler.py) |
-| Send logs to a service over HTTP, such as an activity log | `HttpLogHandler` | [examples/api_handler.py](examples/api_handler.py) |
-| Send logs to Datadog or LangSmith | `create_console_datadog_config(...)`, `create_console_langsmith_config(...)` (extras `datadog`, `langsmith`) | [examples/example_datadog_simple.py](examples/example_datadog_simple.py) |
+| See logs while developing, or move away from `print()` | `ConsoleLogConfig` (text or JSON) | [examples/print_to_console.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/print_to_console.py) |
+| Keep a plain file | `create_file_config("logs/app.log")`, or both outputs with `create_console_file_config(...)` | [examples/custom_handlers.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/custom_handlers.py) |
+| Open the logs in a spreadsheet | A small custom handler built on `LogHandler` | [examples/csv_handler.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/csv_handler.py) |
+| Send logs to a service over HTTP, such as an activity log | `HttpLogHandler` | [examples/api_handler.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/api_handler.py) |
+| Send logs to Datadog or LangSmith | `create_console_datadog_config(...)`, `create_console_langsmith_config(...)` (extras `datadog`, `langsmith`) | [examples/example_datadog_simple.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/example_datadog_simple.py) |
 
 AWS CloudWatch, Google Cloud Logging and Azure Log Analytics have config classes but are **not
 implemented**: building a logger for one prints a warning on stderr and that output is skipped. The
 Datadog and LangSmith handlers are not run against the live services by this repository's tests.
 
 The print, CSV and HTTP samples are small, run with only crew-logger installed, and each has a test in
-[tests/test_examples.py](tests/test_examples.py). Each one logs a fake `api_key` and shows it written as
+[tests/test_examples.py](https://github.com/datacrew-space/crew-logger/blob/main/tests/test_examples.py). Each one logs a fake `api_key` and shows it written as
 `[REDACTED]`.
 
 ### A handler is a small class
@@ -148,7 +140,7 @@ asyncio.run(main())
 
 If a handler raises, the logger reports it on stderr and carries on; a handler that returns `False` is
 counted as failed. Either way a broken log destination does not crash your app, and the failed batch is
-**dropped**, not queued for later. The [CSV](examples/csv_handler.py) and [HTTP](examples/api_handler.py)
+**dropped**, not queued for later. The [CSV](https://github.com/datacrew-space/crew-logger/blob/main/examples/csv_handler.py) and [HTTP](https://github.com/datacrew-space/crew-logger/blob/main/examples/api_handler.py)
 samples show a file writer that drops no field and a network writer that retries only timeouts, connection
 errors, 429 and 5xx (never other 4xx), sends one `Idempotency-Key` per batch, and can block a log call for up to
 attempts x timeout plus backoff. The key only prevents duplicates if the server honours it; without that, a
@@ -197,7 +189,7 @@ crew-logger 2.0.0 renames the package. Nothing else about the API changes in thi
 
 | | 1.x | 2.0.0 |
 |---|---|---|
-| Install | `pip install "cl @ git+..."` | `pip install "crew-logger @ git+..."` (extras: `crew-logger[llm]`, ...) |
+| Install | `pip install "cl @ git+..."` | `pip install crew-logger` (extras: `crew-logger[llm]`, ...) |
 | Import | `import cl`, `from cl import ...` | `import crew_logger`, `from crew_logger import ...` |
 | Submodules | `cl.handlers.base`, `cl.redaction`, ... | `crew_logger.handlers.base`, `crew_logger.redaction`, ... |
 | Default log path variable | `CL_DEFAULT_LOG_PATH` | `CREW_LOGGER_DEFAULT_LOG_PATH` (the old name is ignored) |
@@ -243,7 +235,7 @@ It applies to `extra`, `metadata`, the entity, the error, HTTP details, decorato
 built-in handler. A handler you write is covered too if it builds its output from `entry.to_dict()`, as
 the samples do.
 
-What it does **not** do (the full list is in [SECURITY.md](SECURITY.md)):
+What it does **not** do (the full list is in [SECURITY.md](https://github.com/datacrew-space/crew-logger/blob/main/SECURITY.md)):
 
 - It never looks at what a value looks like. A secret inside a message
   (`logger.info(f"key is {key}")`) or inside exception text is written as is. Pass it as a named field
@@ -280,7 +272,7 @@ console_and_file = create_console_file_config(
 
 Other helpers: `create_console_config`, `create_file_config`, `create_console_datadog_config`,
 `create_console_langsmith_config`, and `build_config` / `MultiHandlerLogConfig` to combine outputs. Each
-output can have its own level. See [docs/configuration.md](docs/configuration.md) for every option.
+output can have its own level. See [docs/configuration.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/configuration.md) for every option.
 
 Context you can attach to a call: `user=`, `action=`, `duration_ms=`, `status=`,
 `entity=LogEntity(type="dataset", id="ds_1", name="Sales")`, `error=` or `exc_info=True`, and
@@ -320,9 +312,9 @@ of `crew_logger.llm`, `crew_logger.llm_httpx` and `crew_logger.llm_asgi`.
 
 ## TypeScript package
 
-[`ts/`](ts/) holds `crew-logger-ts` (version 0.1.1), a dependency-free TypeScript sibling that writes
+[`ts/`](https://github.com/datacrew-space/crew-logger/tree/main/ts) holds `crew-logger-ts` (version 0.1.1), a dependency-free TypeScript sibling that writes
 the same Datadog-shaped record and passes a `trace_id` between browser and backend. It is **not
-published to any registry**; build it from source, see [ts/README.md](ts/README.md). It has no
+published to any registry**; build it from source, see [ts/README.md](https://github.com/datacrew-space/crew-logger/blob/main/ts/README.md). It has no
 redaction.
 
 ## Development
@@ -335,26 +327,26 @@ uv run ruff format --check .
 cd ts && npm ci && npm test
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
-[SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/datacrew-space/crew-logger/blob/main/CONTRIBUTING.md). Report security problems privately, see
+[SECURITY.md](https://github.com/datacrew-space/crew-logger/blob/main/SECURITY.md).
 
 ## More documentation
 
 | Document | Description |
 |----------|-------------|
-| [docs/getting-started.md](docs/getting-started.md) | Step-by-step introduction |
-| [docs/usage.md](docs/usage.md) | Longer usage guide |
-| [docs/configuration.md](docs/configuration.md) | Every configuration option |
-| [docs/api-reference.md](docs/api-reference.md) | API reference |
-| [docs/best-practices.md](docs/best-practices.md) | Recommended patterns |
-| [docs/architecture.md](docs/architecture.md) | Design notes |
-| [docs/console-colors.md](docs/console-colors.md) | Console colours |
-| [docs/releasing.md](docs/releasing.md) | How releases work |
-| [examples/](examples/) | All example scripts |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| [docs/getting-started.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/getting-started.md) | Step-by-step introduction |
+| [docs/usage.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/usage.md) | Longer usage guide |
+| [docs/configuration.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/configuration.md) | Every configuration option |
+| [docs/api-reference.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/api-reference.md) | API reference |
+| [docs/best-practices.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/best-practices.md) | Recommended patterns |
+| [docs/architecture.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/architecture.md) | Design notes |
+| [docs/console-colors.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/console-colors.md) | Console colours |
+| [docs/releasing.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/releasing.md) | How releases work |
+| [examples/](https://github.com/datacrew-space/crew-logger/tree/main/examples) | All example scripts |
+| [CHANGELOG.md](https://github.com/datacrew-space/crew-logger/blob/main/CHANGELOG.md) | Release notes |
 
-Coding agents working in this repository should read [AGENTS.md](AGENTS.md).
+Coding agents working in this repository should read [AGENTS.md](https://github.com/datacrew-space/crew-logger/blob/main/AGENTS.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/datacrew-space/crew-logger/blob/main/LICENSE).
