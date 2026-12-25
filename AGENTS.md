@@ -61,8 +61,8 @@ Use a Conventional Commits title (`fix:`, `feat:`, `docs:`, `ci:` ...) for commi
 - Python 3.13 is the minimum (`requires-python >=3.13`). Do not add code or CI jobs for older versions.
 - Do not edit `ruff-base.toml` (a verbatim copy of a shared file; the lint job checks drift). Repo rules go in `ruff.toml`.
 - Do not add another publish or deploy workflow, `pull_request_target`, or any secret or variable beyond the
-  standard CI app ones. Workflows may use the standard CI app secrets and switches. Only the owner may create them
-  or turn them on.
+  standard CI app ones and `PYPI_PUBLISH_ENABLED`, the shared switch for `publish.yml`. Workflows may use these.
+  Only the owner may create them or turn them on.
 - Pull requests may come from forks, so pull request workflows run on GitHub-hosted runners only. `release.yml`
   and `publish.yml` never run on pull requests; only they may use the runner in `CI_RUNS_ON`.
 - Do not rename `publish.yml` or its `pypi` environment: PyPI's trusted publisher names both.

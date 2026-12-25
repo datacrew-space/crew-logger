@@ -1,16 +1,17 @@
-# Uploads crew-logger to PyPI with trusted publishing (OIDC): no PyPI token exists in this repository.
-# PyPI's trusted publisher names this file and the `pypi` environment, so renaming either breaks the
-# upload. See docs/releasing.md for how a run starts.
+# Publishes this repository's Python package to PyPI. A copy of examples/publish-pypi-caller.yml of
+# datacrew-space/ci-workflows: change it there, not here. Renovate moves the pins.
 #
-# Runner: this workflow runs only when a release is published or by hand, never on pull requests, so no
-# fork code reaches it. Runs started by accounts in the repository variable CI_TRUSTED_ACTORS use the
-# runner in CI_RUNS_ON; every other run uses GitHub-hosted ubuntu-latest.
+# The one choice a repository makes is the repository variable PYPI_PUBLISH_ENABLED. Unless it is
+# `true`, every job here is skipped. What to build and how to check it is decided in
+# datacrew-space/ci-workflows; see its docs/publish-pypi.md.
+#
+# Keep the file name `publish.yml` and the environment `pypi`: PyPI's trusted publisher names both.
 name: Publish
 
 on:
   release:
     types: [published]
-  # Pick the release tag, not a branch: the tag check refuses anything else.
+  # On a tag this publishes it, for a release that started no run. On a branch it only builds and checks.
   workflow_dispatch:
 
 # One run per tag, and an upload in progress is never cancelled.
@@ -22,75 +23,38 @@ permissions: {}
 
 jobs:
   runner:
-    name: runner / select
-    runs-on: >-
-      ${{ fromJSON(
-        contains(fromJSON(vars.CI_TRUSTED_ACTORS || '[]'), github.actor)
-        && contains(fromJSON(vars.CI_TRUSTED_ACTORS || '[]'), github.triggering_actor)
-        && vars.CI_RUNS_ON || '"ubuntu-latest"') }}
-    timeout-minutes: 5
-    outputs:
-      runs-on: ${{ steps.pick.outputs.runs-on }}
-    steps:
-      - name: Report the runner
-        id: pick
-        env:
-          PICK: ${{ runner.environment == 'self-hosted' && vars.CI_RUNS_ON || '"ubuntu-latest"' }}
-        run: echo "runs-on=$PICK" >> "$GITHUB_OUTPUT"
+    if: vars.PYPI_PUBLISH_ENABLED == 'true'
+    uses: datacrew-space/ci-workflows/.github/workflows/select-runner.yml@667a2f5349840865acb72daa4d22cf182561a365
+    permissions:
+      contents: read
+    with:
+      tooling-ref: 667a2f5349840865acb72daa4d22cf182561a365
+      select-runs-on: ${{ vars.CI_RUNS_ON }}
+      trusted-runs-on: ${{ vars.CI_RUNS_ON }}
+      trusted-actors: ${{ vars.CI_TRUSTED_ACTORS || '[]' }}
 
   build:
     needs: runner
-    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}
-    timeout-minutes: 10
+    uses: datacrew-space/ci-workflows/.github/workflows/python-package.yml@667a2f5349840865acb72daa4d22cf182561a365
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # No cache: a release is built from the tag and nothing else.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.13"
-          enable-cache: false
-      - run: uv build --out-dir dist --clear
-      - name: Check that the tag equals the package version
-        shell: bash
-        run: |
-          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
-            echo "::error::Publish runs on a release tag, not on a $GITHUB_REF_TYPE."
-            exit 1
-          fi
-          version="${GITHUB_REF_NAME#v}"
-          for file in "dist/crew_logger-$version-py3-none-any.whl" "dist/crew_logger-$version.tar.gz"; do
-            if [ "$GITHUB_REF_NAME" != "v$version" ] || [ ! -f "$file" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match the built version: $(ls dist)"
-              exit 1
-            fi
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: dist
-          path: dist/
-          if-no-files-found: error
+      checks: read
+    with:
+      tooling-ref: 667a2f5349840865acb72daa4d22cf182561a365
+      runs-on: ${{ needs.runner.outputs.runs-on }}
 
+  # This job must stay in this file: PyPI does not accept a reusable workflow as the publisher.
   publish:
     needs: [runner, build]
+    if: needs.build.outputs.publish == 'true'
     runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/project/crew-logger/
+      url: https://pypi.org/project/${{ needs.build.outputs.name }}/${{ needs.build.outputs.version }}/
     permissions:
       id-token: write
     steps:
-      # A new directory per run: a self-hosted runner can keep files from an earlier one.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: datacrew-space/ci-workflows/actions/publish-pypi@667a2f5349840865acb72daa4d22cf182561a365
         with:
-          name: dist
-          path: dist-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false
-      - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ "dist-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"/*
-        shell: bash
+          artifact: ${{ needs.build.outputs.artifact }}

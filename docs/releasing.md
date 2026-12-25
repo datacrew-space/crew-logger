@@ -18,24 +18,21 @@ bumps the minor version too (`bump-minor-pre-major`). `docs`, `chore`, `ci`, `te
 
 ## How it reaches PyPI
 
-`publish.yml` builds the sdist and wheel once, checks that the tag is `v` plus the version of both, and
-uploads those files with `uv publish` through PyPI trusted publishing (OIDC). No PyPI token is stored.
+`publish.yml` is the caller every repository copies from `datacrew-space/ci-workflows`, whose
+`docs/publish-pypi.md` explains the steps, the checks and the failure cases. It builds the package from the
+tag, waits for `ci-ok` on that commit, checks that the tag is `v` plus the built version, and uploads with
+PyPI trusted publishing (OIDC). No PyPI token is stored. While the repository variable
+`PYPI_PUBLISH_ENABLED` is not `true`, every job is skipped.
+
 It starts in one of two ways:
 
-- **A GitHub release is published.** GitHub does not start workflows for events made with the default
-  `GITHUB_TOKEN`. A release that release-please creates with that token therefore starts **nothing**.
-  It starts the publish run only when `RELEASE_PLEASE_TOKEN` is set (below), or when a person publishes
-  the release by hand.
-- **A manual run on the tag.** In Actions, choose Publish, Run workflow, and pick the tag (not a branch)
-  in the "Use workflow from" list, or run `gh workflow run publish.yml --ref vX.Y.Z`. A run on a branch
-  fails the tag check. Use this when the release did not start the run.
+- **A GitHub release is published** by a person, or by release-please with `RELEASE_PLEASE_TOKEN` (below).
+  A release made with the default `GITHUB_TOKEN` starts **nothing**.
+- **A manual run on the tag:** `gh workflow run publish.yml --ref vX.Y.Z`. A manual run on a branch only
+  builds and checks the package; use it to rehearse a release.
 
-The tag must contain `publish.yml`, so a tag made before the workflow reached `main` cannot be published.
-PyPI never accepts the same file name twice: to replace a bad release, release a new version. If an upload
-stops half way, re-run the failed job; files already on PyPI are skipped.
-
-The run uses `ubuntu-latest`, unless the person who started it is listed in `CI_TRUSTED_ACTORS` and
-`CI_RUNS_ON` is set; then it uses that runner.
+The run uses the runner in `CI_RUNS_ON` when the person who started it is listed in `CI_TRUSTED_ACTORS` and
+`CI_RUNNER_GATE` is `enforced`. Every other run uses `ubuntu-latest`.
 
 ## What is released
 
@@ -86,8 +83,9 @@ already cover them), so nothing is listed twice or left behind.
   release workflow has no GitHub-hosted fallback, so while the variable is unset the `release` job is
   skipped (not failed) and no release PR appears. The workflow never runs on pull requests, so fork
   code does not reach that runner.
-- Repository variable `CI_TRUSTED_ACTORS` (optional): a JSON array of logins whose publish runs may use
-  `CI_RUNS_ON`.
+- Repository variable `PYPI_PUBLISH_ENABLED`: `true` turns publishing on.
+- Repository variables `CI_TRUSTED_ACTORS` (a JSON array of logins) and `CI_RUNNER_GATE` (`enforced`), both
+  optional: publish runs of those accounts then use `CI_RUNS_ON`.
 - On PyPI, a trusted publisher (a "pending publisher" before the first upload): project `crew-logger`,
   owner `datacrew-space`, repository `crew-logger`, workflow `publish.yml`, environment `pypi`.
 - Settings, Environments: an environment named `pypi`, limited to `v*` tags and, if wanted, with a
