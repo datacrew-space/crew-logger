@@ -71,7 +71,7 @@ from .redaction import register_sensitive_names
 from .safe import safe_log_config
 from .utils import extract_entity_from_args
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 __all__ = [
     "AWSCloudWatchLogConfig",
