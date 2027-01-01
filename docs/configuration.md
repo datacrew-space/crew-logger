@@ -348,7 +348,10 @@ to that handler at all. Turn it on to send both:
 config = DatadogLogConfig(api_key="your-api-key", accept_events=True)
 ```
 
-A config you write yourself defaults to `False`.
+A class you derive from `LogConfig` defaults to `False`; one derived from `ConsoleLogConfig` inherits `True`.
+
+With `accept_events=False` and `correlation_enabled=False`, that ordinary line has neither the trace id nor
+the trace link, even for a `NotificationLog`.
 
 ### Trace Links
 
@@ -361,8 +364,9 @@ config = ConsoleLogConfig(trace_url="https://traces.example.com/t/{trace_id}")
 
 `{trace_id}` is replaced by the Notification's trace id, URL-quoted. It is the only placeholder allowed and
 it is optional, so a plain link such as one to your source code works. The template must be an absolute http
-or https URL with no user or password in it, at most 2000 characters, and `{trace_id}` cannot be the port.
-Anything else raises `LogTraceURLError` (a `LogConfigError`) when the config is built. There is no default
+or https URL with no user or password in it, at most 2000 characters, and `{trace_id}` cannot be in the host
+or the port. Anything else raises `LogTraceURLError` (a `LogConfigError`) when the config is built, and again
+when the logger is created, which covers a config subclass whose `__post_init__` skips `super()`. There is no default
 and no environment variable. If a filled-in link would not meet these rules (a very long trace id), the
 Notification is written without one.
 

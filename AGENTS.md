@@ -13,6 +13,8 @@ docs, in tests or in commit messages that you would not publish.
 - `configs/`: `LogConfig` and its subclasses (`console.py`, `cloud.py`, `multi_handler.py`), `factory.py`.
 - `handlers/`: `base.py` (`LogHandler`), `console.py`, `file.py`, `http.py`, `cloud/` (Datadog, LangSmith).
   The AWS, GCP and Azure handlers raise `NotImplementedError` when constructed.
+- `events.py`: the `Event`, `Log`, `Notification` and `NotificationLog` classes sent with `CrewLogger.emit`.
+- `trace_links.py`: the check and fill for `trace_url` links and templates.
 - `decorators.py`: `@log_call`. It writes one record when the call finishes.
 - `redaction.py`: name-based redaction, standard library only. `safe.py`: `safe_log_config`.
 - `llm.py`, `llm_httpx.py`, `llm_asgi.py`: logging of OpenAI-compatible calls (`httpx` is an optional extra).
