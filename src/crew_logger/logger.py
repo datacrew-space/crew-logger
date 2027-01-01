@@ -449,12 +449,15 @@ class CrewLogger:
             if event.trace_url is None and self.config.trace_url is not None:
                 update["trace_url"] = trace_links.fill(self.config.trace_url, trace_id)
         emitted = event.model_copy(update=update)
-        # Redacted by content, not by name: a registered name must not blank the ids.
-        trace_id = redact(emitted.trace_id)
-        if correlation and correlation.trace_id != trace_id:
+        # Values copied from the Event are redacted as bare values, which hides URL
+        # and form credentials. A registered name does not blank the ids.
+        if correlation:
             # The Event names its own trace: this logger's spans are not its parents.
+            foreign = correlation.trace_id != emitted.trace_id
             correlation = dataclasses.replace(
-                correlation, trace_id=trace_id, parent_span_id=None
+                correlation,
+                trace_id=redact(emitted.trace_id),
+                parent_span_id=None if foreign else correlation.parent_span_id,
             )
 
         data = emitted.to_dict()

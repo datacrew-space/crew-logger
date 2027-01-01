@@ -187,8 +187,8 @@ subject as the message, and handler levels do not filter it out. The plain text 
 ends in `| id=...`.
 
 Which handlers see the Event itself depends on [`accept_events`](./configuration.md#events): console and
-file do, network handlers do not unless you turn it on. `attributes`, `message` and `status` are redacted by
-name like everything else; a secret in free text is not found.
+file do, network handlers do not unless you turn it on. The whole serialised Event, every field and part, is
+redacted like everything else; a secret in free text is not found.
 
 ## Configuration
 
