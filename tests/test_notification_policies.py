@@ -887,6 +887,15 @@ def test_text_sqlite_cannot_encode_fails_open(policies):
         f"user=sam;password={CANARY}",
         f"url=https://example.invalid/?api_key={CANARY}",
         f"api_key=abc,{CANARY}",
+        f'api_key="my {CANARY}"',
+        f"password='a {CANARY} b' then retry",
+        f'--api-key="x \\" {CANARY}"',
+        f'api_key="never closed {CANARY}',
+        f"note=\"api_key='my {CANARY}'\"",
+        f"host=a;api_key=b;{CANARY}",
+        "db=postgres://u:" + CANARY + "@example.invalid/x",
+        "(postgres://u:" + CANARY + "@example.invalid/x)",
+        "see <postgres://u:" + CANARY + "@example.invalid/x>, then retry",
     ],
 )
 def test_a_secret_in_by_or_reason_is_never_stored(policies, path, log_text, text):
@@ -897,6 +906,24 @@ def test_a_secret_in_by_or_reason_is_never_stored(policies, path, log_text, text
     for shown in (repr(pause), repr(entry), log_text()):
         assert "FAKE" not in shown
     assert b"FAKE" not in path.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("host=web1;api_key=b;FAKE;port=5432 now", ("host=web1", "port=5432", "now")),
+        ('name="web one" api_key="my FAKE" now', ('name="web one"', "now")),
+        (
+            "db=postgres://u:" + CANARY + "@example.invalid/x is down",
+            ("db=postgres://", "example.invalid/x", "is down"),
+        ),
+    ],
+)
+def test_redaction_keeps_the_text_around_a_secret(policies, text, kept):
+    reason = policies.pause("disk.full", NOW + minutes(5), "sam", text, NOW).reason
+    assert "FAKE" not in reason
+    for part in kept:
+        assert part in reason
 
 
 def test_by_and_reason_are_length_limited(policies):

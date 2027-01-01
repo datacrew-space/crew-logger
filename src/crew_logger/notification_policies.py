@@ -31,7 +31,7 @@ from .notification_store import (
     StoredPause,
     Wait,
 )
-from .redaction import redact
+from .redaction import REDACTED, is_sensitive_name, redact
 
 DEFAULT_LONGEST_PAUSE_MINUTES = 1440
 _BY_LIMIT = 100
@@ -42,6 +42,15 @@ _SETTINGS = {
     "limit": ("minutes",),
     "back_off": ("first_minutes", "longest_minutes", "forget_after_minutes"),
 }
+
+# The user and password of a URL, wherever it stands in the text.
+_URL_USERINFO = re.compile(r"(?<=://)[^\s/?#]*@")
+# ``name=value``: the value is a quoted string (to the end when never closed), and whatever
+# follows up to a space or the next ``name=``. The lookahead also finds names inside a value.
+_ASSIGNED = re.compile(
+    r"""(?<![\w.-])([\w.-]+)=(?=("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|)"""
+    r"""((?:(?!\s|[;,&|?#][\w.-]+=).)*))"""
+)
 
 HoldReason = Literal["waiting", "paused"]
 
@@ -88,13 +97,27 @@ class _Policy:
 _SEND = NotificationDecision(send=True)
 
 
+def _hide_assigned(text: str) -> str:
+    """``text`` with the whole value of each sensitive ``name=value`` replaced."""
+    parts, done = [], 0
+    for match in _ASSIGNED.finditer(text):
+        end = match.end(3)
+        if match.start() >= done and end > match.end() and is_sensitive_name(match[1]):
+            parts += [text[done : match.end()], REDACTED]
+            done = end
+    parts.append(text[done:])
+    return "".join(parts)
+
+
 def _clean(text: str) -> str:
     """``text`` with named secrets hidden.
 
-    Redaction reads one name per string, so the text is redacted whole, then word by word, then
-    between punctuation. Coarse comes first, so a value that holds a separator is hidden whole.
+    Redaction reads one name per string. So URL credentials and quoted or joined values are
+    hidden first wherever they stand, then the text is redacted word by word and between
+    punctuation. Coarse comes first, so a value that holds a separator is hidden whole.
     """
-    text = redact(str(text))
+    text = _URL_USERINFO.sub(f"{REDACTED}@", redact(str(text)))
+    text = _hide_assigned(text)
     for separators in (r"(\s+)", r"([\s,;?&|]+)"):
         pieces = re.split(separators, text)
         # Odd positions are the separators themselves.
