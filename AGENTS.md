@@ -15,6 +15,8 @@ docs, in tests or in commit messages that you would not publish.
   The AWS, GCP and Azure handlers raise `NotImplementedError` when constructed.
 - `decorators.py`: `@log_call`. It writes one record when the call finishes.
 - `redaction.py`: name-based redaction, standard library only. `safe.py`: `safe_log_config`.
+- `notification_policies.py`: repeat policies for notifications (`always`, `limit`, `back_off`, pauses);
+  `notification_store.py` is its SQLite record.
 - `llm.py`, `llm_httpx.py`, `llm_asgi.py`: logging of OpenAI-compatible calls (`httpx` is an optional extra).
 - `ts/`: the TypeScript package `crew-logger-ts` (Node 22, npm). It is unpublished.
 - `docs/` is the only documentation home (index: `docs/README.md`). `examples/` holds runnable scripts.

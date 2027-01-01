@@ -1,0 +1,557 @@
+"""Repeat policies: ``always``, ``limit`` and ``back_off``, pauses, and the SQLite record."""
+
+import dataclasses
+import sqlite3
+import threading
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import crew_logger
+from crew_logger import (
+    CrewLogger,
+    LogLevel,
+    NaiveDatetimeError,
+    NotificationDecision,
+    NotificationPolicies,
+    NotificationPolicyError,
+    NotPausableError,
+    PauseEndError,
+    PolicyConfigError,
+    PolicyStoreError,
+    create_file_config,
+)
+from crew_logger.client.exceptions import LoggingError
+
+NOW = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+CANARY = "FAKEcanary0000"
+MAPPING = {
+    "door.*": {
+        "kind": "back_off",
+        "first_minutes": 15,
+        "longest_minutes": 240,
+        "forget_after_minutes": 360,
+    },
+    "disk.full": {"kind": "limit", "minutes": 15},
+    "smoke": {"kind": "always"},
+}
+
+
+def minutes(count):
+    return timedelta(minutes=count)
+
+
+def build(path, mapping=MAPPING, **options):
+    return NotificationPolicies.from_mapping(mapping, path=path, **options)
+
+
+@pytest.fixture
+def path(tmp_path):
+    return tmp_path / "notifications.db"
+
+
+@pytest.fixture
+def policies(path):
+    return build(path)
+
+
+@pytest.fixture(autouse=True)
+def log_text(tmp_path, monkeypatch):
+    """Send the global logger to a file and return a reader of that file."""
+    log_file = tmp_path / "library.log"
+    config = create_file_config(file_path=str(log_file), level=LogLevel.DEBUG)
+    monkeypatch.setattr(
+        crew_logger.logger, "_global_logger", CrewLogger(config, "policies-test")
+    )
+    return lambda: log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+
+
+def wait_after_send(policies, key, now):
+    """Record a send and return how long the key is then held for."""
+    policies.sent(key, now)
+    decision = policies.decide(key, now)
+    assert decision.reason == "waiting"
+    return decision.until - now
+
+
+# --- configuration ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("entry", "named"),
+    [
+        ({"kind": "sometimes"}, "kind"),
+        ({}, "kind"),
+        ({"kind": ["limit"]}, "kind"),
+        ({"kind": "limit"}, "minutes"),
+        ({"kind": "limit", "minutes": 5, "extra": 1}, "extra"),
+        ({"kind": "limit", "minutes": True}, "minutes"),
+        ({"kind": "limit", "minutes": "15"}, "minutes"),
+        ({"kind": "limit", "minutes": -1}, "minutes"),
+        ({"kind": "limit", "minutes": 0}, "minutes"),
+        ({"kind": "limit", "minutes": float("nan")}, "minutes"),
+        ({"kind": "limit", "minutes": float("inf")}, "minutes"),
+        ({"kind": "limit", "minutes": 10**400}, "minutes"),
+        ({"kind": "limit", "minutes": 1e12}, "minutes"),
+        (
+            {"kind": "limit", "minutes": 5, "longest_pause_minutes": False},
+            "longest_pause_minutes",
+        ),
+        ({"kind": "always", "minutes": 5}, "minutes"),
+        ({"kind": "always", "longest_pause_minutes": 5}, "longest_pause_minutes"),
+        (
+            {"kind": "back_off", "first_minutes": 15, "longest_minutes": 240},
+            "forget_after_minutes",
+        ),
+        (
+            {
+                "kind": "back_off",
+                "first_minutes": 60,
+                "longest_minutes": 30,
+                "forget_after_minutes": 360,
+            },
+            "longest_minutes",
+        ),
+        ("limit", "mapping"),
+    ],
+)
+def test_a_bad_setting_names_the_key_and_the_setting(path, entry, named):
+    with pytest.raises(PolicyConfigError) as raised:
+        build(path, {"disk.bad": entry})
+    assert "disk.bad" in str(raised.value)
+    assert named in str(raised.value)
+
+
+@pytest.mark.parametrize("bad", [True, -1, 0, float("nan"), float("inf"), "1440"])
+def test_a_bad_global_pause_limit_is_refused(path, bad):
+    with pytest.raises(PolicyConfigError, match="longest_pause_minutes"):
+        build(path, longest_pause_minutes=bad)
+
+
+@pytest.mark.parametrize("mapping", [["smoke"], {1: {"kind": "always"}}])
+def test_the_mapping_itself_is_checked(path, mapping):
+    with pytest.raises(PolicyConfigError):
+        build(path, mapping)
+
+
+def test_errors_share_the_library_base_class():
+    for error in (
+        PolicyConfigError,
+        NaiveDatetimeError,
+        NotPausableError,
+        PauseEndError,
+        PolicyStoreError,
+    ):
+        assert issubclass(error, NotificationPolicyError)
+    assert issubclass(NotificationPolicyError, LoggingError)
+
+
+def test_an_exact_key_wins_then_the_longest_pattern(path):
+    policies = build(
+        path,
+        {
+            "*": {"kind": "limit", "minutes": 1},
+            "door.*": {"kind": "limit", "minutes": 2},
+            "door.back.*": {"kind": "limit", "minutes": 3},
+            "door.back.left": {"kind": "limit", "minutes": 4},
+        },
+    )
+    expected = {"other": 1, "door.front": 2, "door.back.right": 3, "door.back.left": 4}
+    for key, wait in expected.items():
+        assert wait_after_send(policies, key, NOW) == minutes(wait), key
+
+
+def test_patterns_are_case_sensitive(policies):
+    policies.sent("Door.front", NOW)
+    assert policies.decide("Door.front", NOW).send
+
+
+# --- always and unmatched ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", [None, "unknown", "smoke"])
+def test_unlimited_keys_always_send_and_store_nothing(policies, path, key):
+    policies.sent(key, NOW)
+    policies.held(key, NOW)
+    assert policies.decide(key, NOW) == NotificationDecision(send=True)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("key", [None, "unknown", "smoke"])
+def test_unlimited_keys_cannot_be_paused_or_resumed(policies, path, key):
+    with pytest.raises(NotPausableError):
+        policies.pause(key, NOW + minutes(5), "sam", "noisy", NOW)
+    with pytest.raises(NotPausableError):
+        policies.resume(key, "sam", NOW)
+    assert not path.exists()
+
+
+def test_a_key_that_became_always_ignores_its_old_pause(path):
+    build(path).pause("disk.full", NOW + minutes(60), "sam", "noisy", NOW)
+    changed = build(path, {"disk.full": {"kind": "always"}})
+    assert changed.decide("disk.full", NOW).send
+    assert changed.status(NOW)[0].pause is None
+
+
+# --- waits ------------------------------------------------------------------------
+
+
+def test_decide_only_answers(policies, path):
+    for _ in range(3):
+        assert policies.decide("door.front", NOW).send
+    assert not path.exists()
+
+
+def test_a_failed_send_starts_no_wait(policies):
+    assert policies.decide("disk.full", NOW).send
+    assert policies.decide("disk.full", NOW + minutes(1)).send
+
+
+def test_sent_starts_the_wait_and_it_ends(policies):
+    policies.sent("disk.full", NOW)
+    decision = policies.decide("disk.full", NOW + minutes(14))
+    assert decision == NotificationDecision(
+        send=False, until=NOW + minutes(15), reason="waiting"
+    )
+    assert policies.decide("disk.full", NOW + minutes(15)).send
+
+
+def test_back_off_doubles_to_the_longest_wait(policies):
+    now, waits = NOW, []
+    for _ in range(7):
+        wait = wait_after_send(policies, "door.front", now)
+        waits.append(wait / minutes(1))
+        now += wait
+    assert waits == [15, 30, 60, 120, 240, 240, 240]
+
+
+def test_held_keeps_a_lasting_condition_growing(policies):
+    policies.sent("door.front", NOW)
+    policies.held("door.front", NOW + minutes(300))
+    # 600 minutes after the send, 300 after the last sighting.
+    assert wait_after_send(policies, "door.front", NOW + minutes(600)) == minutes(30)
+
+
+def test_back_off_starts_over_after_the_condition_was_gone(policies):
+    policies.sent("door.front", NOW)
+    policies.held("door.front", NOW + minutes(10))
+    later = NOW + minutes(10 + 360)
+    assert wait_after_send(policies, "door.front", later) == minutes(15)
+
+
+def test_held_alone_records_no_send(policies):
+    policies.held("door.front", NOW)
+    assert policies.decide("door.front", NOW).send
+    assert "door.front" not in [entry.key for entry in policies.status(NOW)]
+
+
+def test_a_flat_limit_never_grows(policies):
+    now = NOW
+    for _ in range(5):
+        assert wait_after_send(policies, "disk.full", now) == minutes(15)
+        now += minutes(15)
+
+
+def test_a_clock_set_back_never_makes_a_wait_longer(policies):
+    policies.sent("door.front", NOW)
+    policies.sent("door.front", NOW + minutes(15))
+    earlier = NOW - minutes(600)
+    assert policies.decide("door.front", earlier).send
+    assert wait_after_send(policies, "door.front", earlier) == minutes(15)
+
+
+# --- pauses -----------------------------------------------------------------------
+
+
+def test_a_pause_holds_and_ends_by_itself(policies):
+    pause = policies.pause("disk.full", NOW + minutes(60), "sam", "fixing it", NOW)
+    assert (pause.key, pause.until, pause.by, pause.reason) == (
+        "disk.full",
+        NOW + minutes(60),
+        "sam",
+        "fixing it",
+    )
+    assert policies.decide("disk.full", NOW + minutes(59)) == NotificationDecision(
+        send=False, until=NOW + minutes(60), reason="paused"
+    )
+    assert policies.decide("disk.full", NOW + minutes(60)).send
+
+
+@pytest.mark.parametrize(
+    ("pause_minutes", "until_minutes", "reason"),
+    [(5, 15, "waiting"), (60, 60, "paused")],
+)
+def test_the_later_end_wins(policies, pause_minutes, until_minutes, reason):
+    policies.sent("disk.full", NOW)
+    policies.pause("disk.full", NOW + minutes(pause_minutes), "sam", "x", NOW)
+    assert policies.decide("disk.full", NOW) == NotificationDecision(
+        send=False, until=NOW + minutes(until_minutes), reason=reason
+    )
+
+
+def test_a_pause_is_cut_to_the_longest_allowed(policies):
+    pause = policies.pause("disk.full", NOW + timedelta(days=30), "sam", "x", NOW)
+    assert pause.until == NOW + minutes(1440)
+    assert policies.decide("disk.full", NOW).until == pause.until
+
+
+def test_a_policy_can_override_the_longest_pause(path):
+    policies = build(
+        path,
+        {
+            "short": {"kind": "limit", "minutes": 1, "longest_pause_minutes": 10},
+            "long": {"kind": "limit", "minutes": 1, "longest_pause_minutes": 100},
+            "plain": {"kind": "limit", "minutes": 1},
+        },
+        longest_pause_minutes=30,
+    )
+    for key, allowed in {"short": 10, "long": 100, "plain": 30}.items():
+        pause = policies.pause(key, NOW + timedelta(days=1), "sam", "x", NOW)
+        assert pause.until == NOW + minutes(allowed), key
+
+
+@pytest.mark.parametrize("offset", [0, -1])
+def test_a_pause_must_end_in_the_future(policies, offset):
+    with pytest.raises(PauseEndError):
+        policies.pause("disk.full", NOW + minutes(offset), "sam", "x", NOW)
+
+
+def test_resume_ends_the_pause_and_clears_the_wait(policies, log_text):
+    policies.sent("door.front", NOW)
+    policies.sent("door.front", NOW + minutes(15))
+    policies.pause("door.front", NOW + minutes(600), "sam", "x", NOW + minutes(16))
+    policies.resume("door.front", "sam", NOW + minutes(17))
+    assert policies.decide("door.front", NOW + minutes(17)).send
+    assert wait_after_send(policies, "door.front", NOW + minutes(17)) == minutes(15)
+    assert "resumed by 'sam'" in log_text()
+
+
+def test_recording_never_removes_another_instances_pause(path):
+    sender, agent = build(path), build(path)
+    assert sender.decide("disk.full", NOW).send
+    agent.pause("disk.full", NOW + minutes(60), "agent", "known", NOW)
+    sender.sent("disk.full", NOW)
+    sender.held("disk.full", NOW + minutes(1))
+    decision = sender.decide("disk.full", NOW + minutes(30))
+    assert (decision.reason, decision.until) == ("paused", NOW + minutes(60))
+
+
+def test_two_threads_recording_at_once_lose_no_update(path, log_text):
+    mapping = {
+        "busy": {
+            "kind": "back_off",
+            "first_minutes": 1,
+            "longest_minutes": 2**30 / 1000,
+            "forget_after_minutes": 60,
+        }
+    }
+    instances = [build(path, mapping) for _ in range(2)]
+    barrier = threading.Barrier(2)
+
+    def record(policies):
+        barrier.wait()
+        for _ in range(8):
+            policies.sent("busy", NOW)
+
+    threads = [threading.Thread(target=record, args=(p,)) for p in instances]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert instances[0].decide("busy", NOW).until == NOW + minutes(2**15)
+    assert log_text() == ""
+
+
+# --- status -----------------------------------------------------------------------
+
+
+def test_status_lists_each_known_key(policies):
+    policies.sent("door.front", NOW)
+    policies.pause("door.back", NOW + minutes(60), "sam", "open on purpose", NOW)
+    listed = {entry.key: entry for entry in policies.status(NOW + minutes(1))}
+    assert sorted(listed) == ["disk.full", "door.back", "door.front", "smoke"]
+    front = listed["door.front"]
+    assert (front.kind, front.last_sent, front.next_allowed, front.pause) == (
+        "back_off",
+        NOW,
+        NOW + minutes(15),
+        None,
+    )
+    back = listed["door.back"]
+    assert (back.last_sent, back.next_allowed) == (None, NOW + minutes(60))
+    assert (back.pause.by, back.pause.reason) == ("sam", "open on purpose")
+    assert listed["smoke"].kind == "always"
+    assert listed["disk.full"].next_allowed is None
+
+
+def test_status_drops_ended_pauses_and_waits(policies):
+    policies.sent("door.front", NOW)
+    policies.pause("door.front", NOW + minutes(5), "sam", "x", NOW)
+    entry = {e.key: e for e in policies.status(NOW + minutes(60))}["door.front"]
+    assert (entry.last_sent, entry.next_allowed, entry.pause) == (NOW, None, None)
+
+
+def test_results_are_frozen(policies):
+    decision = policies.decide("disk.full", NOW)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        decision.send = False
+
+
+# --- datetimes --------------------------------------------------------------------
+
+
+def test_naive_datetimes_are_refused(policies):
+    naive = datetime(2030, 1, 1, 12, 0)
+    end = NOW + minutes(5)
+    calls = [
+        lambda: policies.decide(None, naive),
+        lambda: policies.decide("disk.full", naive),
+        lambda: policies.sent("disk.full", naive),
+        lambda: policies.held("disk.full", naive),
+        lambda: policies.pause("disk.full", naive, "sam", "x", NOW),
+        lambda: policies.pause("disk.full", end, "sam", "x", naive),
+        lambda: policies.resume("disk.full", "sam", naive),
+        lambda: policies.status(naive),
+    ]
+    for call in calls:
+        with pytest.raises(NaiveDatetimeError):
+            call()
+
+
+def test_other_time_zones_compare_by_instant(policies):
+    ahead = NOW.astimezone(timezone(timedelta(hours=5)))
+    policies.sent("disk.full", ahead)
+    assert policies.decide("disk.full", NOW).until == NOW + minutes(15)
+
+
+# --- an unreadable record ---------------------------------------------------------
+
+
+def test_a_corrupt_file_sends_but_refuses_to_pause(policies, path, log_text):
+    path.write_bytes(b"this is not a database, " * 100)
+    assert policies.decide("disk.full", NOW).send
+    policies.sent("disk.full", NOW)
+    policies.held("disk.full", NOW)
+    with pytest.raises(PolicyStoreError):
+        policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+    with pytest.raises(PolicyStoreError):
+        policies.resume("disk.full", "sam", NOW)
+    with pytest.raises(PolicyStoreError):
+        policies.status(NOW)
+    assert log_text().count("disk.full") == 3
+    assert "DatabaseError" in log_text()
+    path.unlink()  # every connection was closed, or this fails on Windows
+
+
+def test_a_record_in_a_missing_folder_is_reported(tmp_path, log_text):
+    policies = build(tmp_path / "nowhere" / "notifications.db")
+    assert policies.decide("disk.full", NOW).send
+    policies.sent("disk.full", NOW)
+    with pytest.raises(PolicyStoreError):
+        policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+    assert "OperationalError" in log_text()
+
+
+def test_an_empty_file_is_an_empty_record(policies, path, log_text):
+    path.touch()
+    assert policies.decide("disk.full", NOW).send
+    assert [entry.key for entry in policies.status(NOW)] == ["disk.full", "smoke"]
+    assert log_text() == ""
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("sent_at", "yesterday"),
+        ("sent_at", "2030-01-01T12:00:00"),
+        ("seen_at", 12),
+        ("minutes", "many"),
+        ("minutes", -5),
+        ("minutes", 1e300),
+    ],
+)
+def test_a_corrupt_wait_sends_and_is_overwritten(
+    policies, path, log_text, column, value
+):
+    policies.sent("disk.full", NOW)
+    with sqlite3.connect(path) as db:
+        db.execute(f"UPDATE waits SET {column} = ?", (value,))
+    db.close()
+    assert policies.decide("disk.full", NOW).send
+    assert "disk.full" in log_text()
+    assert wait_after_send(policies, "disk.full", NOW) == minutes(15)
+
+
+def test_a_corrupt_pause_sends_and_resume_clears_it(policies, path):
+    policies.pause("disk.full", NOW + minutes(60), "sam", "x", NOW)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE pauses SET until = 'soon'")
+    db.close()
+    assert policies.decide("disk.full", NOW).send
+    with pytest.raises(PolicyStoreError):
+        policies.status(NOW)
+    policies.resume("disk.full", "sam", NOW)
+    assert policies.status(NOW)
+
+
+def test_text_sqlite_cannot_encode_fails_open(policies):
+    key = "door.\udcff"
+    assert policies.decide(key, NOW).send
+    policies.sent(key, NOW)
+    policies.held(key, NOW)
+    for args in [(key, "x"), ("door.front", "bad \udcff")]:
+        with pytest.raises(PolicyStoreError):
+            policies.pause(args[0], NOW + minutes(5), "sam", args[1], NOW)
+
+
+# --- secrets ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"api_key={CANARY}",
+        f"retry with api_key={CANARY}, then wait",
+        f"see https://example.invalid/x?api_key={CANARY} please",
+        f"{'x' * 495} api_key={CANARY}",
+        f"host=web1,api_key={CANARY}",
+        f"user=sam;password={CANARY}",
+        f"url=https://example.invalid/?api_key={CANARY}",
+        f"api_key=abc,{CANARY}",
+    ],
+)
+def test_a_secret_in_by_or_reason_is_never_stored(policies, path, log_text, text):
+    pause = policies.pause("disk.full", NOW + minutes(5), text, text, NOW)
+    (entry,) = [e for e in policies.status(NOW) if e.key == "disk.full"]
+    policies.resume("disk.full", text, NOW)
+    policies.pause("disk.full", NOW + minutes(5), text, text, NOW)
+    for shown in (repr(pause), repr(entry), log_text()):
+        assert "FAKE" not in shown
+    assert b"FAKE" not in path.read_bytes()
+
+
+def test_by_and_reason_are_length_limited(policies):
+    pause = policies.pause("disk.full", NOW + minutes(5), "b" * 999, "r" * 999, NOW)
+    assert (len(pause.by), len(pause.reason)) == (100, 500)
+
+
+def test_a_secret_in_a_key_is_hidden_in_status_errors_and_logs(path, log_text):
+    key = f"door.api_key={CANARY}"
+    policies = build(path)
+    policies.sent(key, NOW)
+    pause = policies.pause(key, NOW + minutes(5), "sam", "x", NOW)
+    assert policies.decide(key, NOW).reason == "waiting"
+    shown = [repr(pause), repr(policies.status(NOW))]
+    with pytest.raises(NotPausableError) as not_pausable:
+        policies.pause(f"api_key={CANARY}", NOW + minutes(5), "sam", "x", NOW)
+    with pytest.raises(PolicyConfigError) as bad_config:
+        build(path, {key: {"kind": "nope"}})
+    path.write_bytes(b"not a database " * 100)
+    policies.decide(key, NOW)
+    with pytest.raises(PolicyStoreError) as unsaved:
+        policies.pause(key, NOW + minutes(5), "sam", "x", NOW)
+    assert "[REDACTED]" in log_text()
+    shown += [str(e.value) for e in (not_pausable, bad_config, unsaved)]
+    shown.append(log_text())
+    for text in shown:
+        assert "FAKE" not in text

@@ -43,6 +43,14 @@ from .client import (
     MultiTenant,
     correlation_manager,
 )
+from .client.exceptions import (
+    NaiveDatetimeError,
+    NotificationPolicyError,
+    NotPausableError,
+    PauseEndError,
+    PolicyConfigError,
+    PolicyStoreError,
+)
 from .configs import (
     AWSCloudWatchLogConfig,
     AzureLogAnalyticsConfig,
@@ -67,6 +75,12 @@ from .decorators import LogDecoratorConfig, log_call, log_function_call
 from .handlers.http import HttpLogConfig, HttpLogHandler
 from .llm import LLMCall
 from .logger import CrewLogger, get_logger, set_global_logger
+from .notification_policies import (
+    NotificationDecision,
+    NotificationPause,
+    NotificationPolicies,
+    NotificationStatus,
+)
 from .redaction import register_sensitive_names
 from .safe import safe_log_config
 from .utils import extract_entity_from_args
@@ -97,6 +111,17 @@ __all__ = [
     "LogLevel",
     "MultiHandlerLogConfig",
     "MultiTenant",
+    "NaiveDatetimeError",
+    "NotPausableError",
+    # Notification repeat policies
+    "NotificationDecision",
+    "NotificationPause",
+    "NotificationPolicies",
+    "NotificationPolicyError",
+    "NotificationStatus",
+    "PauseEndError",
+    "PolicyConfigError",
+    "PolicyStoreError",
     # Composable builder + factory functions
     "build_config",
     "correlation_manager",
