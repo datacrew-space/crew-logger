@@ -42,13 +42,14 @@ from asyncio import Task
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from . import trace_links
 from .client.enums import LogLevel
 from .client.exceptions import LogConfigError, LogEventError
 from .client.models import LogEntry, correlation_manager
 from .configs.base import LogConfig
 from .configs.console import ConsoleLogConfig
 from .configs.multi_handler import HandlerConfig, MultiHandlerLogConfig
-from .events import Event, Log
+from .events import Event, Log, Notification
 from .handlers.base import LogHandler
 from .handlers.cloud.aws import AWSCloudWatchHandler
 from .handlers.cloud.azure import AzureLogAnalyticsHandler
@@ -431,9 +432,18 @@ class CrewLogger:
             "trace_id": correlation.trace_id if correlation else None,
             "session_id": session_id,
         }
-        emitted = event.model_copy(
-            update={k: v for k, v in defaults.items() if getattr(event, k) is None}
-        )
+        update = {k: v for k, v in defaults.items() if getattr(event, k) is None}
+        if isinstance(event, Notification):
+            # Whoever is told must be able to find the process that told them.
+            trace_id = (
+                event.trace_id
+                or defaults["trace_id"]
+                or self.correlation_manager.generate_trace_id()
+            )
+            update["trace_id"] = trace_id
+            if event.trace_url is None and self.config.trace_url is not None:
+                update["trace_url"] = trace_links.fill(self.config.trace_url, trace_id)
+        emitted = event.model_copy(update=update)
         if correlation and correlation.trace_id != emitted.trace_id:
             # The Event names its own trace: this logger's spans are not its parents.
             correlation = dataclasses.replace(
@@ -529,7 +539,8 @@ class CrewLogger:
 
         Returns:
             The emitted Event: the same ``id``, with ``app``, ``trace_id`` and
-            ``session_id`` filled in where they were unset.
+            ``session_id`` filled in where they were unset. A Notification always
+            has a ``trace_id``, and gets ``trace_url`` from the config's template.
 
         Raises:
             LogEventError: ``event`` is not an Event.

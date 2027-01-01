@@ -104,7 +104,7 @@ is an Event someone should be told about. `NotificationLog` is both.
 
 | Class | Adds |
 |-------|------|
-| `Event` | `id`, `type`, `subject`, `occurred_at`, `status`, `attributes`, `dedupe_key`, `origin`, `app`, `host`, `organization`, `trace_id`, `session_id` |
+| `Event` | `id`, `type`, `subject`, `occurred_at`, `status`, `attributes`, `dedupe_key`, `origin`, `app`, `host`, `organization`, `trace_id`, `trace_url`, `session_id` |
 | `Log(Event)` | `level`, `message` |
 | `Notification(Event)` | `tier` (`progress`, `milestone` or `attention`), `attention_key`, `resolves` |
 | `NotificationLog(Log, Notification)` | both |
@@ -142,8 +142,21 @@ not raised. Anything that is not an `Event` raises `LogEventError`.
 - `host` defaults to this machine's hostname and `organization` to `OPERATOR_ORGANIZATION`.
 - `emit` returns a copy with `app`, `trace_id` and `session_id` filled from the logger and its
   correlation where you left them unset. The `id` does not change.
+- `subject.kind` and `subject.id` must not be empty.
 - Events are frozen and refuse unknown fields. Put facts in `attributes`: a field your subclass adds is not
   serialised.
+
+### Finding the process that sent a Notification
+
+Every emitted `Notification` (and `NotificationLog`) has a `trace_id`: the one you set, else the
+correlation's, else a new one, also with `correlation_enabled=False`. A plain `Event` or `Log` gets only the
+correlation's.
+
+`trace_url` is a link to where that process can be seen. Set it on the object, or give the logger a template
+([`trace_url`](./configuration.md#trace-links)) that fills it in on each Notification that has none. It must
+be an absolute http or https URL of at most 2000 characters, with no user or password in it and no spaces.
+`to_dict()` writes it beside `trace_id`, with credential-like query values hidden, and leaves the key out
+when there is no link. A Notification is written whether or not it has one.
 
 ### What is written
 

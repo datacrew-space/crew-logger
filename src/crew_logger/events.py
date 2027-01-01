@@ -34,6 +34,7 @@ from pydantic import (
 
 from .client.enums import LogLevel
 from .redaction import redact
+from .trace_links import url_problem
 
 #: How much a Notification asks of the person or agent who receives it.
 Tier = Literal["progress", "milestone", "attention"]
@@ -70,8 +71,8 @@ class _Record(BaseModel):
 class EventSubject(_Record):
     """What an Event is about."""
 
-    kind: str = Field(max_length=80)
-    id: str = Field(max_length=200)
+    kind: str = Field(min_length=1, max_length=80)
+    id: str = Field(min_length=1, max_length=200)
 
 
 class EventOrigin(_Record):
@@ -109,6 +110,8 @@ class Event(_Record):
     host: str = Field(default_factory=socket.gethostname)
     organization: str = OPERATOR_ORGANIZATION
     trace_id: Optional[str] = None
+    #: Where to see the process that sent this: an http(s) URL with no login in it.
+    trace_url: Optional[str] = None
     session_id: Optional[str] = None
 
     @field_validator("type")
@@ -117,6 +120,14 @@ class Event(_Record):
         _at_most(value, 120)
         if not _TYPE.fullmatch(value):
             raise ValueError("type must be dotted lower-case, e.g. 'my-app.job.failed'")
+        return value
+
+    @field_validator("trace_url")
+    @classmethod
+    def _check_trace_url(cls, value: Optional[str]) -> Optional[str]:
+        problem = None if value is None else url_problem(value)
+        if problem:
+            raise ValueError(f"trace_url {problem}")
         return value
 
     @field_validator("organization")
@@ -141,8 +152,8 @@ class Event(_Record):
     def to_dict(self) -> Dict[str, Any]:
         """The serialised form, with credential-like values hidden.
 
-        ``attributes``, ``status``, the log message and the origin's ``ref`` go
-        through :mod:`crew_logger.redaction`.
+        ``attributes``, ``status``, the log message, ``trace_url`` and the origin's
+        ``ref`` go through :mod:`crew_logger.redaction`.
 
         The optional parts are nested under ``log`` and ``notification``; an absent
         part is an absent key. The class name is never written.
@@ -163,6 +174,7 @@ class Event(_Record):
             "host": self.host,
             "organization": self.organization,
             "trace_id": self.trace_id,
+            **({} if self.trace_url is None else {"trace_url": redact(self.trace_url)}),
             "session_id": self.session_id,
             **self._parts(),
         }

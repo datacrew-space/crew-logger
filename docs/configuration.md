@@ -350,6 +350,26 @@ config = DatadogLogConfig(api_key="your-api-key", accept_events=True)
 
 A config you write yourself defaults to `False`.
 
+### Trace Links
+
+`trace_url` is a template for the link from a
+[Notification](./usage.md#finding-the-process-that-sent-a-notification) back to the process that sent it:
+
+```python
+config = ConsoleLogConfig(trace_url="https://traces.example.com/t/{trace_id}")
+```
+
+`{trace_id}` is replaced by the Notification's trace id, URL-quoted. It is the only placeholder allowed and
+it is optional, so a plain link such as one to your source code works. The template must be an absolute http
+or https URL with no user or password in it, at most 2000 characters, and `{trace_id}` cannot be the port.
+Anything else raises `LogTraceURLError` (a `LogConfigError`) when the config is built. There is no default
+and no environment variable. If a filled-in link would not meet these rules (a very long trace id), the
+Notification is written without one.
+
+The logger reads the setting from the config you give it. With several handlers, set it on the outer one
+(`build_config(console, file, trace_url=...)` or `MultiHandlerLogConfig(trace_url=...)`); on a handler's
+own config inside it, it has no effect.
+
 ### Correlation Tracking
 
 ```python

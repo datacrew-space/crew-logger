@@ -41,6 +41,7 @@ from .client import (
     LogEntry,
     LogEventError,
     LogLevel,
+    LogTraceURLError,
     MultiTenant,
     correlation_manager,
 )
@@ -113,6 +114,7 @@ __all__ = [
     "LogEventError",
     # Core types
     "LogLevel",
+    "LogTraceURLError",
     "MultiHandlerLogConfig",
     "MultiTenant",
     "Notification",

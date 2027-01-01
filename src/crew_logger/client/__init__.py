@@ -6,6 +6,7 @@ from .exceptions import (
     LogEventError,
     LoggingError,
     LogHandlerError,
+    LogTraceURLError,
     LogWriteError,
 )
 from .models import (
@@ -31,6 +32,7 @@ __all__ = [
     "LogHandlerError",
     # Enums
     "LogLevel",
+    "LogTraceURLError",
     "LogWriteError",
     # Exceptions
     "LoggingError",

@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
 from ..client.enums import LogLevel
+from ..client.exceptions import LogTraceURLError
+from ..trace_links import template_problem
 
 # Type for valid output modes
 OutputMode = Literal["cloud", "console", "file", "multi"]
@@ -25,6 +27,15 @@ class LogConfig(ABC):
     #: True if the handler is sent Events: their ``event`` part and the Events that
     #: have no level. False: a Log still arrives as an ordinary line, without them.
     accept_events: bool = field(default=False, kw_only=True)
+    #: Link from a Notification back to the process that sent it. ``{trace_id}`` is
+    #: the only placeholder and is optional. Read from the config given to the logger.
+    trace_url: Optional[str] = field(default=None, kw_only=True, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.trace_url is not None:
+            problem = template_problem(self.trace_url)
+            if problem:
+                raise LogTraceURLError(f"trace_url {problem}")
 
     @abstractmethod
     def validate_config(self) -> bool:

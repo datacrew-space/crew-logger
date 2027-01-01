@@ -32,9 +32,15 @@ from crew_logger import (
     Notification,
     NotificationLog,
     Tier,
+    build_config,
     correlation_manager,
 )
-from crew_logger.client.exceptions import LogEventError, LoggingError
+from crew_logger.client.exceptions import (
+    LogConfigError,
+    LogEventError,
+    LoggingError,
+    LogTraceURLError,
+)
 from crew_logger.client.models import LogEntry
 from crew_logger.configs.multi_handler import HandlerConfig
 from crew_logger.handlers.base import LogHandler
@@ -621,3 +627,238 @@ def test_the_langsmith_payload_carries_the_emitted_id(
     (payload,) = sent
     record = payload["metadata"]["log_entry"]
     assert record["id"] == record["event"]["id"] == emitted.id
+
+
+# --- the way back to the process ----------------------------------------------
+
+LINK = "https://traces.example.com/t/{trace_id}"
+
+
+def note(**kwargs: Any) -> Notification:
+    return Notification(
+        **{"type": "a.note", "subject": subject(), "tier": "milestone", **kwargs}
+    )
+
+
+def linked_logger(tmp_path: Any, **kwargs: Any) -> CrewLogger:
+    return CrewLogger(
+        ConsoleLogConfig(
+            output_mode="file", destination=str(tmp_path / "events.log"), **kwargs
+        ),
+        "shop",
+    )
+
+
+@pytest.mark.parametrize("field", ["kind", "id"])
+def test_subject_parts_must_not_be_empty(field: str) -> None:
+    with pytest.raises(ValidationError):
+        EventSubject(**{"kind": "job", "id": "j-1", field: ""})
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/runs/1",
+        "http://example.com",
+        "https://example.com:8443/a?b=c#d",
+        pytest.param(
+            "https://example.com/" + "a" * (2000 - len("https://example.com/")),
+            id="longest",
+        ),
+    ],
+)
+def test_trace_url_is_serialised_beside_trace_id(url: str) -> None:
+    d = event(trace_url=url).to_dict()
+    assert d["trace_url"] == url
+    keys = list(d)
+    assert keys.index("trace_url") == keys.index("trace_id") + 1
+
+
+def test_trace_url_is_absent_when_unset() -> None:
+    assert event().trace_url is None
+    assert "trace_url" not in event().to_dict()
+
+
+BAD_URLS = [
+    "",
+    "example.com/runs",
+    "/runs/1",
+    "ftp://example.com/x",
+    "javascript:alert(1)",
+    "https://",
+    "https:///path",
+    f"https://user:{CANARY}@example.com/",
+    f"https://{CANARY}@example.com/",
+    f"https://example.com:{CANARY}/",
+    f"https://[{CANARY}/",
+    f"https://{CANARY}\uff03x.example.com/",
+    f"https://example.com/a b{CANARY}",
+    f"https://example.com/\n{CANARY}",
+    f"https://example.com\\{CANARY}",
+]
+
+
+TOO_LONG = pytest.param("https://example.com/" + "a" * 2000, id="too-long")
+
+
+@pytest.mark.parametrize("url", [*BAD_URLS, TOO_LONG])
+def test_a_bad_trace_url_is_refused_without_echoing_it(url: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        event(trace_url=url)
+    assert CANARY not in str(caught.value)
+
+
+def test_a_subclass_cannot_fix_a_bad_trace_url() -> None:
+    class Bad(Event):
+        trace_url: str = "nowhere"
+
+    with pytest.raises(ValidationError):
+        Bad(type="a.b", subject=subject())
+
+
+def test_trace_url_is_redacted_in_to_dict_and_repr() -> None:
+    e = event(trace_url=f"https://example.com/r?api_key={CANARY}&n=1")
+    assert CANARY not in str(e.to_dict())
+    assert CANARY not in repr(e)
+    assert e.to_dict()["trace_url"] == "https://example.com/r?api_key=[REDACTED]&n=1"
+    assert CANARY in e.trace_url
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        None,
+        LINK,
+        "https://example.com/source",
+        "http://example.com/?a={trace_id}&b={trace_id}",
+    ],
+)
+def test_good_trace_url_templates(template: Any) -> None:
+    assert ConsoleLogConfig(trace_url=template).trace_url == template
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        *BAD_URLS,
+        "https://example.com/{span_id}",
+        "https://example.com/{}",
+        "https://example.com/{0}",
+        "https://example.com/{trace_id!r}",
+        "https://example.com/{trace_id:>9}",
+        "https://example.com/{{trace_id}}",
+        "https://example.com/{trace_id",
+        "https://example.com/trace_id}",
+        "https://example.com:{trace_id}/",
+        "{trace_id}",
+        TOO_LONG,
+    ],
+)
+def test_a_bad_template_is_refused_when_the_config_is_built(template: str) -> None:
+    assert issubclass(LogTraceURLError, LogConfigError)
+    assert crew_logger.LogTraceURLError is LogTraceURLError
+    with pytest.raises(LogTraceURLError) as caught:
+        ConsoleLogConfig(trace_url=template)
+    text = str(caught.value)
+    assert "trace_url" in text
+    assert CANARY not in text
+    assert "example.com" not in text
+    assert caught.value.__context__ is None or caught.value.__suppress_context__
+
+
+def test_every_config_checks_the_template() -> None:
+    for make in (
+        lambda: DatadogLogConfig(api_key="k", trace_url="nope"),
+        lambda: HttpLogConfig(trace_url="nope"),
+        lambda: MultiHandlerLogConfig(trace_url="nope"),
+        lambda: build_config(ConsoleLogConfig(), trace_url="nope"),
+    ):
+        with pytest.raises(LogTraceURLError):
+            make()
+
+
+@pytest.mark.parametrize("correlation_enabled", [True, False])
+@pytest.mark.parametrize("trace_id", [None, ""])
+def test_a_notification_always_has_a_trace_id(
+    tmp_path: Any, correlation_enabled: bool, trace_id: Any
+) -> None:
+    logger = linked_logger(tmp_path, correlation_enabled=correlation_enabled)
+    emitted = logger.emit_sync(note(trace_id=trace_id))
+    failed = logger.emit_sync(
+        JobFailed(subject=subject(), message="boom", trace_id=trace_id)
+    )
+
+    assert emitted.trace_id and failed.trace_id
+    first, second = file_docs(tmp_path)
+    assert first["event"] == emitted.to_dict()
+    assert second["event"] == failed.to_dict()
+    assert "trace_url" not in first["event"]  # no template: still written
+    if correlation_enabled:
+        assert emitted.trace_id == correlation_manager.trace_id_var.get()
+
+
+def test_a_notification_keeps_its_own_trace_id(tmp_path: Any) -> None:
+    logger = linked_logger(tmp_path, trace_url=LINK)
+    emitted = logger.emit_sync(note(trace_id="t-1"))
+    assert emitted.trace_id == "t-1"
+    assert emitted.trace_url == "https://traces.example.com/t/t-1"
+
+
+def test_without_correlation_nothing_else_changes(tmp_path: Any) -> None:
+    logger = linked_logger(tmp_path, trace_url=LINK, correlation_enabled=False)
+    before = correlation_manager.trace_id_var.get()
+    emitted = logger.emit_sync(note())
+    plain = logger.emit_sync(event())
+    log = logger.emit_sync(
+        Log(type="a.b", subject=subject(), level=LogLevel.INFO, message="m")
+    )
+
+    assert correlation_manager.trace_id_var.get() == before
+    assert emitted.trace_url == LINK.replace("{trace_id}", emitted.trace_id or "")
+    assert (plain.trace_id, plain.trace_url) == (None, None)
+    assert (log.trace_id, log.trace_url) == (None, None)
+    assert "correlation" not in file_docs(tmp_path)[0]
+
+
+def test_the_template_fills_notifications_only(tmp_path: Any) -> None:
+    logger = linked_logger(tmp_path, trace_url=LINK)
+    assert logger.emit_sync(event()).trace_url is None
+    own = logger.emit_sync(note(trace_url="https://example.com/source"))
+    assert own.trace_url == "https://example.com/source"
+
+
+@run_async
+async def test_emit_fills_the_link_and_writes_it(tmp_path: Any) -> None:
+    logger = linked_logger(tmp_path, trace_url=LINK)
+    emitted = await logger.emit(note(trace_id="a/b?c&d {e}"))
+    await logger.close()
+
+    link = "https://traces.example.com/t/a%2Fb%3Fc%26d%20%7Be%7D"
+    assert emitted.trace_url == link
+    (doc,) = file_docs(tmp_path)
+    assert doc["event"]["trace_url"] == link
+
+
+def test_a_template_without_a_placeholder_is_a_plain_link(tmp_path: Any) -> None:
+    logger = linked_logger(tmp_path, trace_url="https://example.com/source")
+    assert logger.emit_sync(note()).trace_url == "https://example.com/source"
+
+
+def test_the_template_is_read_from_the_outer_multi_handler_config(
+    tmp_path: Any,
+) -> None:
+    config = build_config(
+        ConsoleLogConfig(output_mode="file", destination=str(tmp_path / "events.log")),
+        trace_url=LINK,
+    )
+    emitted = CrewLogger(config, "shop").emit_sync(note(trace_id="t-1"))
+    assert emitted.trace_url == "https://traces.example.com/t/t-1"
+
+
+def test_a_link_too_long_to_keep_is_left_out_and_the_note_written(
+    tmp_path: Any,
+) -> None:
+    logger = linked_logger(tmp_path, trace_url=LINK)
+    emitted = logger.emit_sync(note(trace_id="t" * 2000))
+    assert emitted.trace_url is None
+    assert file_docs(tmp_path)[0]["event"]["trace_id"] == "t" * 2000
