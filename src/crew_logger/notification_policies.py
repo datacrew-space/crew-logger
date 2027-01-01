@@ -16,10 +16,12 @@ from typing import Any, Literal
 
 from .client.exceptions import (
     NaiveDatetimeError,
+    NotificationPolicyError,
     NotPausableError,
     PauseEndError,
     PolicyConfigError,
     PolicyStoreError,
+    UnknownPolicyKeyError,
 )
 from .logger import get_logger
 from .notification_store import (
@@ -105,10 +107,16 @@ def _shown(key: object) -> str:
     return repr(_clean(str(key))[:_KEY_IN_MESSAGE_LIMIT])
 
 
-def _utc(value: datetime) -> datetime:
+def _utc(
+    value: datetime,
+    out_of_range: type[NotificationPolicyError] = NotificationPolicyError,
+) -> datetime:
     if not isinstance(value, datetime) or value.utcoffset() is None:
         raise NaiveDatetimeError("datetimes must be timezone-aware")
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as err:
+        raise out_of_range("a datetime is outside what UTC can hold") from err
 
 
 def _minutes(value: object, where: str) -> float:
@@ -310,6 +318,10 @@ class NotificationPolicies:
     def _pausable(self, key: str) -> _Policy:
         if policy := self._limited(key):
             return policy
+        if self._find(key) is None:
+            raise UnknownPolicyKeyError(
+                f"key {_shown(key)} matches no policy, so it cannot be paused or resumed"
+            )
         raise NotPausableError(
             f"key {_shown(key)} is always sent, so it cannot be paused or resumed"
         )
@@ -363,16 +375,18 @@ class NotificationPolicies:
             NotificationPause: What was saved, with the real end.
 
         Raises:
-            NotPausableError: The key is ``always`` or matches no policy.
-            PauseEndError: ``until`` is not after ``now``.
+            NotPausableError: The key is ``always``.
+            UnknownPolicyKeyError: The key matches no policy (a ``NotPausableError``).
+            PauseEndError: ``until`` is not after ``now``, or is out of range.
             PolicyStoreError: The pause was not saved.
         """
-        now, until = _utc(now), _utc(until)
+        now, until = _utc(now), _utc(until, PauseEndError)
         policy = self._pausable(key)
         if until <= now:
             raise PauseEndError(f"the pause of key {_shown(key)} must end after now")
         stored = StoredPause(
-            until=min(until, now + timedelta(minutes=policy.longest_pause)),
+            # Added to the difference, so that no sum passes the end of the calendar.
+            until=now + min(until - now, timedelta(minutes=policy.longest_pause)),
             by=_clean(by)[:_BY_LIMIT],
             reason=_clean(reason)[:_REASON_LIMIT],
         )
@@ -387,14 +401,23 @@ class NotificationPolicies:
     def resume(self, key: str, by: str, now: datetime) -> None:
         """End the pause of ``key`` and clear its wait, so the next one sends.
 
+        A key that is no longer configured can be resumed while a pause is recorded for it.
+
         Raises:
-            NotPausableError: The key is ``always`` or matches no policy.
+            NotPausableError: The key is ``always``.
+            UnknownPolicyKeyError: The key matches no policy and has no recorded pause.
             PolicyStoreError: The change was not saved.
         """
         _utc(now)
-        self._pausable(key)
+        unknown = self._find(key) is None
+        # A configured key must be pausable; a key that is not text has no record.
+        if not unknown or not isinstance(key, str):
+            self._pausable(key)
         try:
-            self._store.delete(key)
+            if not unknown:
+                self._store.delete(key)
+            elif not self._store.delete_paused(key):
+                self._pausable(key)  # raises: there is nothing to resume
         except STORE_ERRORS as error:
             raise PolicyStoreError(
                 f"the resume of key {_shown(key)} was not saved ({type(error).__name__})"

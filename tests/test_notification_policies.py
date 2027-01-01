@@ -23,6 +23,7 @@ from crew_logger import (
     PauseEndError,
     PolicyConfigError,
     PolicyStoreError,
+    UnknownPolicyKeyError,
     create_file_config,
     notification_policies,
     notification_store,
@@ -565,6 +566,60 @@ def test_returned_datetimes_are_in_utc(policies):
         entry.pause.until,
     ):
         assert value.utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize("key", [None, "retired"])
+def test_an_unknown_key_has_its_own_error(policies, path, key):
+    for call in (
+        lambda: policies.pause(key, NOW + minutes(5), "sam", "x", NOW),
+        lambda: policies.resume(key, "sam", NOW),
+    ):
+        with pytest.raises(UnknownPolicyKeyError):
+            call()
+    assert issubclass(UnknownPolicyKeyError, NotPausableError)
+    assert not path.exists()
+
+
+def test_an_always_key_is_not_an_unknown_key(policies):
+    with pytest.raises(NotPausableError) as raised:
+        policies.resume("smoke", "sam", NOW)
+    assert not isinstance(raised.value, UnknownPolicyKeyError)
+
+
+@pytest.mark.parametrize("until", ["'soon'", "until"])
+def test_resume_clears_the_pause_of_a_key_no_longer_configured(policies, path, until):
+    policies.pause("disk.full", NOW + minutes(60), "sam", "x", NOW)
+    run_sql(path, f"UPDATE pauses SET until = {until}")
+    changed = build(path, {"smoke": {"kind": "always"}})
+    changed.resume("disk.full", "sam", NOW)
+    assert policies.decide("disk.full", NOW).send
+    with pytest.raises(UnknownPolicyKeyError):
+        changed.resume("disk.full", "sam", NOW)
+
+
+@pytest.mark.parametrize(
+    "zone", [timezone.utc, timezone(timedelta(hours=5)), timezone(timedelta(hours=-5))]
+)
+def test_a_pause_until_the_end_of_time_is_cut_or_refused(policies, zone):
+    until = datetime.max.replace(tzinfo=zone)
+    try:
+        pause = policies.pause("disk.full", until, "sam", "x", NOW)
+    except PauseEndError:
+        assert zone.utcoffset(None) < timedelta(0)
+    else:
+        assert pause.until == NOW + minutes(1440)
+
+
+def test_a_time_outside_the_calendar_gets_a_named_error(policies):
+    early = datetime.min.replace(tzinfo=timezone(timedelta(hours=5)))
+    with pytest.raises(NotificationPolicyError):
+        policies.decide("disk.full", early)
+
+
+def test_a_pause_made_at_the_end_of_the_calendar_is_not_saved(policies):
+    now = datetime.max.replace(tzinfo=timezone.utc) - minutes(5)
+    with pytest.raises(PolicyStoreError):
+        policies.pause("disk.full", now + minutes(1), "sam", "x", now)
 
 
 # --- an unreadable record ---------------------------------------------------------

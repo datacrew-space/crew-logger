@@ -31,6 +31,10 @@ class NotPausableError(NotificationPolicyError):
     """The key is `always` or matches no policy, so it cannot be paused or resumed"""
 
 
+class UnknownPolicyKeyError(NotPausableError):
+    """The key matches no configured policy"""
+
+
 class PauseEndError(NotificationPolicyError):
     """A pause was asked to end at or before the present"""
 

@@ -50,6 +50,7 @@ from .client.exceptions import (
     PauseEndError,
     PolicyConfigError,
     PolicyStoreError,
+    UnknownPolicyKeyError,
 )
 from .configs import (
     AWSCloudWatchLogConfig,
@@ -122,6 +123,7 @@ __all__ = [
     "PauseEndError",
     "PolicyConfigError",
     "PolicyStoreError",
+    "UnknownPolicyKeyError",
     # Composable builder + factory functions
     "build_config",
     "correlation_manager",
