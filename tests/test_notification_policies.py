@@ -352,6 +352,12 @@ def test_a_raised_first_wait_applies_to_the_next_send(path):
     assert wait_after_send(changed, "k", NOW + minutes(5)) == minutes(15)
 
 
+def test_a_send_after_the_held_wait_ended_doubles_it(path):
+    build(path, {"k": {**MAPPING["door.*"], "first_minutes": 10}}).sent("k", NOW)
+    changed = build(path, {"k": MAPPING["door.*"]})
+    assert wait_after_send(changed, "k", NOW + minutes(12)) == minutes(20)
+
+
 # --- pauses -----------------------------------------------------------------------
 
 

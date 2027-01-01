@@ -233,14 +233,15 @@ def _next_wait(policy: _Policy, previous: Wait | None, now: datetime) -> float:
         or _starts_over(policy, previous, now)
     ):
         return policy.first
-    length = min(max(previous.minutes, policy.first), policy.longest)
+    # As long as decide holds it.
+    length = min(previous.minutes, policy.longest)
     # A second send while the wait is running, or just out of order, changes nothing.
     if abs(now - previous.sent) < timedelta(minutes=length):
-        return length
+        return max(length, policy.first)
     # Further in the past than that means the clock was set back.
     if now < previous.sent:
         return policy.first
-    return min(max(previous.minutes * 2, policy.first), policy.longest)
+    return min(max(length * 2, policy.first), policy.longest)
 
 
 def _hold(
