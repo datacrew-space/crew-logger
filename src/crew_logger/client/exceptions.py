@@ -41,3 +41,11 @@ class PauseEndError(NotificationPolicyError):
 
 class PolicyStoreError(NotificationPolicyError):
     """The notification record could not be read or written"""
+
+
+class LogEventError(LoggingError):
+    """Something that is not an Event was emitted"""
+
+
+class LogTraceURLError(LogConfigError):
+    """The ``trace_url`` setting is not a usable link template"""

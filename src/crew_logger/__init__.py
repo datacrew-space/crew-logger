@@ -39,7 +39,9 @@ from .client import (
     HTTPDetails,
     LogEntity,
     LogEntry,
+    LogEventError,
     LogLevel,
+    LogTraceURLError,
     MultiTenant,
     correlation_manager,
 )
@@ -73,6 +75,16 @@ from .configs import (
     create_langsmith_config,
 )
 from .decorators import LogDecoratorConfig, log_call, log_function_call
+from .events import (
+    OPERATOR_ORGANIZATION,
+    Event,
+    EventOrigin,
+    EventSubject,
+    Log,
+    Notification,
+    NotificationLog,
+    Tier,
+)
 from .handlers.http import HttpLogConfig, HttpLogHandler
 from .llm import LLMCall
 from .logger import CrewLogger, get_logger, set_global_logger
@@ -89,6 +101,7 @@ from .utils import extract_entity_from_args
 __version__ = "2.0.1"
 
 __all__ = [
+    "OPERATOR_ORGANIZATION",
     "AWSCloudWatchLogConfig",
     "AzureLogAnalyticsConfig",
     "ConsoleLogConfig",
@@ -96,6 +109,10 @@ __all__ = [
     # Main logger
     "CrewLogger",
     "DatadogLogConfig",
+    # Events
+    "Event",
+    "EventOrigin",
+    "EventSubject",
     "GCPLoggingConfig",
     "HTTPDetails",
     # HTTP ingest handler
@@ -103,19 +120,24 @@ __all__ = [
     "HttpLogHandler",
     "LLMCall",
     "LangSmithLogConfig",
+    "Log",
     # Configurations
     "LogConfig",
     "LogDecoratorConfig",
     "LogEntity",
     "LogEntry",
+    "LogEventError",
     # Core types
     "LogLevel",
+    "LogTraceURLError",
     "MultiHandlerLogConfig",
     "MultiTenant",
     "NaiveDatetimeError",
     "NotPausableError",
+    "Notification",
     # Notification repeat policies
     "NotificationDecision",
+    "NotificationLog",
     "NotificationPause",
     "NotificationPolicies",
     "NotificationPolicyError",
@@ -123,6 +145,7 @@ __all__ = [
     "PauseEndError",
     "PolicyConfigError",
     "PolicyStoreError",
+    "Tier",
     "UnknownPolicyKeyError",
     # Composable builder + factory functions
     "build_config",

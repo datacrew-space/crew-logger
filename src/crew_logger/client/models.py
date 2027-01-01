@@ -430,6 +430,11 @@ class LogEntry:
     # Color for console output (e.g., 'red', 'green', 'blue', 'yellow', 'bold_red', 'dim_blue')
     color: Optional[str] = None
 
+    # New fields go last, so positional construction keeps working.
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    # The serialised Event, for an entry made by ``CrewLogger.emit``.
+    event: Optional[Dict[str, Any]] = None
+
     def __post_init__(self) -> None:
         # Only override method from http_details if method is still default
         if self.http_details and self.method == "COMMENT" and self.http_details.method:
@@ -438,6 +443,7 @@ class LogEntry:
     def to_dict(self) -> Dict[str, Any]:  # noqa: C901  # flat field-by-field serialiser
         """Convert LogEntry to dictionary for JSON serialization with proper formatting."""
         result = {
+            "id": self.id,
             "timestamp": self.timestamp,
             "level": self.level.value,
             "app_name": self.app_name,
@@ -514,11 +520,14 @@ class LogEntry:
         if self.color:
             result["color"] = self.color
 
+        if self.event is not None:
+            result["event"] = redact(self.event)
+
         return result
 
     def __repr__(self) -> str:
         """Repr with credential-like names hidden in the free-form fields."""
-        shown = {"extra", "metadata", "error"}
+        shown = {"extra", "metadata", "error", "event"}
         parts = []
         for f in dataclasses.fields(self):
             value = getattr(self, f.name)
