@@ -1,9 +1,11 @@
 """Repeat policies: ``always``, ``limit`` and ``back_off``, pauses, and the SQLite record."""
 
 import dataclasses
+import multiprocessing
 import os
 import sqlite3
 import threading
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +24,7 @@ from crew_logger import (
     PolicyConfigError,
     PolicyStoreError,
     create_file_config,
+    notification_policies,
     notification_store,
 )
 from crew_logger.client.exceptions import LoggingError
@@ -268,6 +271,86 @@ def test_a_clock_set_back_never_makes_a_wait_longer(policies):
     assert wait_after_send(policies, "door.front", earlier) == minutes(15)
 
 
+# --- starting over ----------------------------------------------------------------
+
+
+def poll(policies, present, total, pause=None):
+    """The documented loop every 5 minutes; the (minute, wait) of each send."""
+    sends = []
+    for at in range(0, total, 5):
+        now = NOW + minutes(at)
+        if pause and at == pause[0]:
+            policies.pause("door.front", now + minutes(pause[1]), "sam", "x", now)
+        if not present(at):
+            continue
+        if policies.decide("door.front", now).send:
+            policies.sent("door.front", now)
+            until = policies.decide("door.front", now).until
+            sends.append((at, (until - now) / minutes(1)))
+        else:
+            policies.held("door.front", now)
+    return sends
+
+
+def door(forget):
+    return {"door.*": {**MAPPING["door.*"], "forget_after_minutes": forget}}
+
+
+def test_a_condition_that_returns_during_a_pause_starts_over(path):
+    sends = poll(
+        build(path), lambda at: at < 520 or at >= 1900, 2000, pause=(500, 1440)
+    )
+    assert [send for send in sends if send[0] > 500][:2] == [(1940, 15), (1955, 30)]
+
+
+def test_a_condition_that_returns_during_a_wait_starts_over(path):
+    policies = build(path, door(30))
+    sends = poll(policies, lambda at: at < 480 or at >= 650, 750)
+    # The wait of 240 that started at 465 is not cut short.
+    assert sends[-3:] == [(465, 240), (705, 15), (720, 30)]
+
+
+def test_a_condition_that_never_goes_away_never_starts_over(path):
+    sends = poll(build(path, door(30)), lambda _: True, 1200)
+    assert [wait for _, wait in sends] == [15, 30, 60, 120, 240, 240, 240, 240, 240]
+
+
+def test_holding_one_key_leaves_the_others_alone(policies):
+    policies.sent("door.a", NOW)
+    policies.sent("door.b", NOW)
+    policies.held("door.a", NOW + minutes(300))
+    assert wait_after_send(policies, "door.b", NOW + minutes(400)) == minutes(15)
+
+
+def test_a_send_during_the_wait_keeps_its_length(policies):
+    policies.sent("door.front", NOW)
+    policies.sent("door.front", NOW + minutes(15))
+    again = NOW + minutes(20)
+    assert wait_after_send(policies, "door.front", again) == minutes(30)
+    assert wait_after_send(policies, "door.front", again) == minutes(30)
+
+
+def test_a_send_slightly_out_of_order_keeps_the_wait(policies):
+    policies.sent("door.front", NOW)
+    later = NOW + minutes(15)
+    policies.sent("door.front", later + timedelta(seconds=1))
+    assert wait_after_send(policies, "door.front", later) == minutes(30)
+
+
+def test_a_stored_wait_is_cut_to_the_longest_of_today(path):
+    build(path, {"k": {"kind": "limit", "minutes": 100000}}).sent("k", NOW)
+    changed = build(path, {"k": {"kind": "limit", "minutes": 5}})
+    assert changed.decide("k", NOW).until == NOW + minutes(5)
+    assert changed.decide("k", NOW + minutes(10)).send
+    assert changed.status(NOW + minutes(10))[0].next_allowed is None
+
+
+def test_a_raised_first_wait_applies_to_the_next_send(path):
+    build(path, {"k": {**MAPPING["door.*"], "first_minutes": 1}}).sent("k", NOW)
+    changed = build(path, {"k": MAPPING["door.*"]})
+    assert wait_after_send(changed, "k", NOW + minutes(5)) == minutes(15)
+
+
 # --- pauses -----------------------------------------------------------------------
 
 
@@ -344,30 +427,65 @@ def test_recording_never_removes_another_instances_pause(path):
     assert (decision.reason, decision.until) == ("paused", NOW + minutes(60))
 
 
-def test_two_threads_recording_at_once_lose_no_update(path, log_text):
-    mapping = {
-        "busy": {
-            "kind": "back_off",
-            "first_minutes": 1,
-            "longest_minutes": 2**30 / 1000,
-            "forget_after_minutes": 60,
-        }
-    }
-    instances = [build(path, mapping) for _ in range(2)]
+def test_two_threads_recording_at_once_lose_no_update(path, log_text, monkeypatch):
+    def count_up(_policy, previous, _now):
+        time.sleep(0.005)  # widen the gap between the read and the write
+        return previous.minutes + 1 if previous else 1
+
+    monkeypatch.setattr(notification_policies, "_next_wait", count_up)
+    instances = [build(path) for _ in range(2)]
     barrier = threading.Barrier(2)
 
     def record(policies):
         barrier.wait()
         for _ in range(8):
-            policies.sent("busy", NOW)
+            policies.sent("door.front", NOW)
 
     threads = [threading.Thread(target=record, args=(p,)) for p in instances]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    assert instances[0].decide("busy", NOW).until == NOW + minutes(2**15)
+    assert instances[0].decide("door.front", NOW).until == NOW + minutes(16)
     assert log_text() == ""
+
+
+def count_in_a_process(path, start, reading, other_reading):
+    """Add one to the stored wait, pausing between the read and the write."""
+    notification_store.BUSY_TIMEOUT_SECONDS = 10
+
+    def count_up(previous):
+        reading.set()
+        if other_reading is not None:
+            other_reading.wait(0.3)
+        return previous.minutes + 1
+
+    if start is not None and not start.wait(60):
+        raise TimeoutError("the other process never read")
+    notification_store.Store(path).write_sent("disk.full", NOW, count_up)
+
+
+def test_a_second_process_cannot_read_while_one_is_updating(policies, path):
+    policies.sent("disk.full", NOW)
+    context = multiprocessing.get_context("spawn")
+    first_reading, second_reading = context.Event(), context.Event()
+    workers = [
+        context.Process(
+            target=count_in_a_process,
+            args=(path, None, first_reading, second_reading),
+        ),
+        context.Process(
+            target=count_in_a_process,
+            args=(path, first_reading, second_reading, None),
+        ),
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(90)
+    assert [worker.exitcode for worker in workers] == [0, 0]
+    wait, _, _ = notification_store.Store(path).read("disk.full")
+    assert wait.minutes == 17
 
 
 # --- status -----------------------------------------------------------------------
@@ -430,6 +548,23 @@ def test_other_time_zones_compare_by_instant(policies):
     ahead = NOW.astimezone(timezone(timedelta(hours=5)))
     policies.sent("disk.full", ahead)
     assert policies.decide("disk.full", NOW).until == NOW + minutes(15)
+
+
+def test_returned_datetimes_are_in_utc(policies):
+    zone = timezone(timedelta(hours=5))
+    now = NOW.astimezone(zone)
+    policies.sent("disk.full", now)
+    waiting = policies.decide("disk.full", now)
+    pause = policies.pause("disk.full", now + minutes(60), "sam", "x", now)
+    (entry,) = [e for e in policies.status(now) if e.key == "disk.full"]
+    for value in (
+        waiting.until,
+        pause.until,
+        entry.last_sent,
+        entry.next_allowed,
+        entry.pause.until,
+    ):
+        assert value.utcoffset() == timedelta(0)
 
 
 # --- an unreadable record ---------------------------------------------------------

@@ -19,16 +19,23 @@ MAX_MINUTES = 10 * 365 * 24 * 60
 #: PRAGMA user_version of a record. Change it with any change to the tables.
 SCHEMA_VERSION = 1
 _SCHEMA = (
-    "CREATE TABLE waits (key TEXT PRIMARY KEY, sent_at TEXT, seen_at TEXT, minutes REAL)",
+    "CREATE TABLE waits (key TEXT PRIMARY KEY, sent_at TEXT, seen_at TEXT, minutes REAL,"
+    " start_over INTEGER)",
     'CREATE TABLE pauses (key TEXT PRIMARY KEY, until TEXT, "by" TEXT, reason TEXT)',
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
 #: Each table's columns as (name, place in the primary key).
 _SHAPE = {
-    "waits": (("key", 1), ("sent_at", 0), ("seen_at", 0), ("minutes", 0)),
+    "waits": (
+        ("key", 1),
+        ("sent_at", 0),
+        ("seen_at", 0),
+        ("minutes", 0),
+        ("start_over", 0),
+    ),
     "pauses": (("key", 1), ("until", 0), ("by", 0), ("reason", 0)),
 }
-_SELECT_WAIT = "SELECT sent_at, seen_at, minutes FROM waits WHERE key = ?"
+_SELECT_WAIT = "SELECT sent_at, seen_at, minutes, start_over FROM waits WHERE key = ?"
 _SELECT_PAUSE = 'SELECT until, "by", reason FROM pauses WHERE key = ?'
 
 
@@ -50,6 +57,8 @@ class Wait:
     sent: datetime
     seen: datetime
     minutes: float
+    #: The condition was seen to have been gone, so the next send starts over.
+    start_over: bool
 
 
 @dataclass(frozen=True)
@@ -72,14 +81,16 @@ def _time(value: object) -> datetime:
     return parsed
 
 
-def _wait(sent: object, seen: object, minutes: object) -> Wait:
+def _wait(sent: object, seen: object, minutes: object, start_over: object) -> Wait:
     try:
         length = float(minutes)
     except (TypeError, ValueError) as err:
         raise CorruptRecordError("a stored wait is not a number") from err
     if not (math.isfinite(length) and 0 < length <= MAX_MINUTES):
         raise CorruptRecordError("a stored wait is out of range")
-    return Wait(_time(sent), _time(seen), length)
+    if start_over not in (0, 1):
+        raise CorruptRecordError("a stored flag is not 0 or 1")
+    return Wait(_time(sent), _time(seen), length, bool(start_over))
 
 
 def _pause(until: object, by: object, reason: object) -> StoredPause:
@@ -190,7 +201,7 @@ class Store:
             if _is_new(db):
                 return {}, {}, problems
             wait_rows = db.execute(
-                "SELECT key, sent_at, seen_at, minutes FROM waits"
+                "SELECT key, sent_at, seen_at, minutes, start_over FROM waits"
             ).fetchall()
             pause_rows = db.execute(
                 'SELECT key, until, "by", reason FROM pauses'
@@ -221,14 +232,25 @@ class Store:
                 previous = None
             stamp = now.isoformat()
             db.execute(
-                "INSERT OR REPLACE INTO waits VALUES (?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO waits VALUES (?, ?, ?, ?, 0)",
                 (key, stamp, stamp, next_minutes(previous)),
             )
 
-    def write_seen(self, key: str, now: datetime) -> None:
+    def write_seen(
+        self, key: str, now: datetime, starts_over: Callable[[Wait], bool]
+    ) -> None:
+        """Note a sighting, and keep whether the wait is now from an earlier episode."""
         with self._writing() as db:
+            row = db.execute(_SELECT_WAIT, (key,)).fetchone()
+            if row is None:
+                return
+            try:
+                flag = starts_over(_wait(*row))
+            except CorruptRecordError:
+                return  # the next send replaces the row
             db.execute(
-                "UPDATE waits SET seen_at = ? WHERE key = ?", (now.isoformat(), key)
+                "UPDATE waits SET seen_at = ?, start_over = ? WHERE key = ?",
+                (now.isoformat(), flag, key),
             )
 
     def write_pause(self, key: str, pause: StoredPause) -> None:

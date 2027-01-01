@@ -185,23 +185,42 @@ def _record_path(path: str | os.PathLike[str]) -> Path:
     return Path(raw).absolute()
 
 
+def _starts_over(policy: _Policy, wait: Wait, now: datetime) -> bool:
+    """True when the back-off that set ``wait`` is over: the condition was gone long enough.
+
+    This is the one rule for a new episode, for both a send and a held notification.
+    """
+    return policy.kind == "back_off" and (
+        wait.start_over or now - wait.seen >= timedelta(minutes=policy.forget_after)
+    )
+
+
 def _next_wait(policy: _Policy, previous: Wait | None, now: datetime) -> float:
     if (
-        policy.kind == "back_off"
-        and previous is not None
-        and timedelta(0) <= now - previous.seen < timedelta(minutes=policy.forget_after)
+        policy.kind != "back_off"
+        or previous is None
+        or _starts_over(policy, previous, now)
     ):
-        return min(max(previous.minutes * 2, policy.first), policy.longest)
-    return policy.first
+        return policy.first
+    length = min(max(previous.minutes, policy.first), policy.longest)
+    # A second send while the wait is running, or just out of order, changes nothing.
+    if abs(now - previous.sent) < timedelta(minutes=length):
+        return length
+    # Further in the past than that means the clock was set back.
+    if now < previous.sent:
+        return policy.first
+    return min(max(previous.minutes * 2, policy.first), policy.longest)
 
 
 def _hold(
-    wait: Wait | None, pause: StoredPause | None, now: datetime
+    policy: _Policy, wait: Wait | None, pause: StoredPause | None, now: datetime
 ) -> NotificationDecision:
     ends: list[tuple[datetime, HoldReason]] = []
     # A wait that starts in the future means the clock was set back: ignore it.
     if wait is not None and wait.sent <= now:
-        ends.append((wait.sent + timedelta(minutes=wait.minutes), "waiting"))
+        # The longest wait may have been lowered since this one was stored.
+        length = timedelta(minutes=min(wait.minutes, policy.longest))
+        ends.append((wait.sent + length, "waiting"))
     if pause is not None:
         ends.append((pause.until, "paused"))
     ahead = [end for end in ends if end[0] > now]
@@ -298,7 +317,7 @@ class NotificationPolicies:
     def decide(self, key: str | None, now: datetime) -> NotificationDecision:
         """Whether to send ``key`` now. Changes nothing."""
         now = _utc(now)
-        if self._limited(key) is None:
+        if (policy := self._limited(key)) is None:
             return _SEND
         try:
             wait, pause, problems = self._store.read(key)
@@ -307,7 +326,7 @@ class NotificationPolicies:
             return _SEND
         for error in problems:
             _report("read part of the record", key, error)
-        return _hold(wait, pause, now)
+        return _hold(policy, wait, pause, now)
 
     def sent(self, key: str | None, now: datetime) -> None:
         """Record that ``key`` was delivered, which starts its wait."""
@@ -324,10 +343,12 @@ class NotificationPolicies:
     def held(self, key: str | None, now: datetime) -> None:
         """Record that the condition behind ``key`` is still there, so its back-off keeps growing."""
         now = _utc(now)
-        if self._limited(key) is None:
+        if (policy := self._limited(key)) is None:
             return
         try:
-            self._store.write_seen(key, now)
+            self._store.write_seen(
+                key, now, lambda wait: _starts_over(policy, wait, now)
+            )
         except STORE_ERRORS as error:
             _report("record a held notification", key, error)
 
@@ -414,7 +435,7 @@ class NotificationPolicies:
                     key=shown,
                     kind=policy.kind,
                     last_sent=wait.sent if wait else None,
-                    next_allowed=_hold(wait, pause, now).until,
+                    next_allowed=_hold(policy, wait, pause, now).until,
                     pause=NotificationPause(shown, pause.until, pause.by, pause.reason)
                     if pause and pause.until > now
                     else None,
