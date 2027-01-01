@@ -152,12 +152,12 @@ data `event.to_dict()` returns. The optional parts are nested, and an absent par
 
 ```json
 {
-  "id": "0f8c2f0e9a5b4f0c9d2f6a1b3c4d5e6f",
+  "id": "<event-id>",
   "level": "ERROR",
   "message": "nightly import failed",
   "status": "failed",
   "event": {
-    "id": "0f8c2f0e9a5b4f0c9d2f6a1b3c4d5e6f",
+    "id": "<event-id>",
     "type": "my-app.job.failed",
     "subject": {"kind": "job", "id": "j-42"},
     "attributes": {"rows": 120},
