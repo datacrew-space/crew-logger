@@ -78,29 +78,59 @@ Numbers may be at most ten years in minutes, and `longest_minutes` may not be be
 
 Every datetime must be timezone-aware (`NaiveDatetimeError`); returned ones are in UTC.
 
-For `back_off`, a send is followed by twice the previous wait when the key was last seen (`sent` or `held`)
-less than `forget_after_minutes` before, and by `first_minutes` otherwise.
-
 A pause always ends. It is cut to `longest_pause_minutes` (default 1440; pass it to `from_mapping`, or set
-it on one policy). Pausing or resuming a key that is always sent raises `NotPausableError`, and an `until`
-that is not after `now` raises `PauseEndError`.
+it on one policy). A pause can still outlast that limit if the clock is set back, or if the limit is
+lowered after the pause was saved; `resume` ends it.
 
-If the clock is set back, a wait that now starts in the future is ignored. A pause keeps the end time it
-was given.
+## Back-off
+
+For `back_off`, each send is followed by twice the previous wait, up to `longest_minutes`. It starts over at
+`first_minutes` once the condition has been absent, meaning neither `sent` nor `held`, for
+`forget_after_minutes`. This also applies when the condition comes back while the key is still held by a
+wait or a pause: the current hold runs its course, and the send after it starts over.
+
+Call `held` every time `decide` answers hold, as in the example. Without it a long wait looks like an
+absence: when `forget_after_minutes` is no longer than the waits, the back-off never grows.
+
+A second `sent` while a wait is still running, such as two processes sending at once, keeps the wait length.
+A wait is never longer than the longest the policy allows today. If the clock is set back, a wait that now
+starts in the future is ignored. A pause keeps the end time it was given.
+
+## Errors
+
+All of these are `NotificationPolicyError`.
+
+| Error | Raised when |
+|-------|-------------|
+| `PolicyConfigError` | a setting or the path is not valid |
+| `NaiveDatetimeError` | a datetime has no time zone |
+| `NotPausableError` | `pause` or `resume` of a key that is always sent |
+| `UnknownPolicyKeyError` | `pause` or `resume` of a key that matches no policy (a `NotPausableError`) |
+| `PauseEndError` | the pause's `until` is not after `now`, or is out of range |
+| `PolicyStoreError` | `pause`, `resume` or `status` could not use the record |
+
+A time that cannot be expressed in UTC raises `NotificationPolicyError`. A key that is no longer configured
+can still be resumed while a pause is recorded for it.
 
 ## The record
 
-The record is one SQLite file, shared safely by the processes and threads that use it. Put it on a local
-disk, in a folder that exists. Each call is one short transaction that can wait up to a second for another
-writer, so in async code run the calls with `asyncio.to_thread`.
+The record is one SQLite file, shared safely by the processes and threads that use it. Give it a file of its
+own on a local disk, in a folder that exists; `:memory:` and `file:` URIs are refused. Each call is one short
+transaction. A call that finds the record locked by another writer gives up after about two seconds, so in
+async code run the calls with `asyncio.to_thread`.
 
 When the record cannot be read or written, the notification is sent: `decide` answers send, and `sent` and
 `held` log a warning through the crew-logger global logger and return. `pause`, `resume` and `status` raise
-`PolicyStoreError` instead, so a caller is never told that a pause holds when it does not.
+`PolicyStoreError` instead, so a caller is never told that a pause holds when it does not. This includes a
+missing folder, and a file that is not a record of this version.
+
+The wait and the pause of a key are read separately, so a damaged wait does not hide a pause. `status` leaves
+out a stored row that it cannot read, and logs its key.
 
 ## Secrets
 
 `by` and `reason` are redacted before they are stored, then cut to 100 and 500 characters. Redaction is
-[by name](../SECURITY.md): `api_key=...` is hidden, a secret in ordinary prose (`api_key: ...`, or the bare
-value) is not. Keys are stored as given, because they have to match, and are redacted the same way in
+[by name](../SECURITY.md): `api_key=...` is hidden, also when the value is quoted, and so are the user and
+password of a URL. A secret in ordinary prose (`api_key: ...`, or the bare value) is not, and an unquoted
+value ends at the first space. Keys are stored as given, because they have to match, and are redacted the same way in
 status, results, errors and log lines. Do not put secrets in keys.

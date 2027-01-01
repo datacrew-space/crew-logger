@@ -24,6 +24,8 @@ Complete API documentation for the crew-logger library.
 - [Factory Functions](#factory-functions)
 - [Handlers](#handlers)
 - [Utility Functions](#utility-functions)
+- [LLM call logging](#llm-call-logging)
+- [Notification repeat policies](#notification-repeat-policies)
 
 ---
 
@@ -875,6 +877,20 @@ Extract entity information from function arguments.
 - `crew_logger.llm.LLMCall.set_request(payload)`, `set_source(label)`, `set_conversation_id(id)`: add fields once known.
 - `crew_logger.safe_log_config(**overrides)`: a `LogDecoratorConfig` that never records payloads or exception text
   (`LogDecoratorConfig(redact_exceptions=True)` is the new flag behind it; default `False`).
+
+## Notification repeat policies
+
+Behaviour and examples: [notification-policies.md](./notification-policies.md). All names import from
+`crew_logger`.
+
+- `NotificationPolicies.from_mapping(mapping, *, path, longest_pause_minutes=1440)`: build from a mapping of
+  key or `*` pattern to settings. Methods: `decide(key, now)`, `sent(key, now)`, `held(key, now)`,
+  `pause(key, until, by, reason, now)`, `resume(key, by, now)`, `status(now)`.
+- `NotificationDecision(send, until, reason)`: returned by `decide`.
+- `NotificationPause(key, until, by, reason)`: returned by `pause`.
+- `NotificationStatus(key, kind, last_sent, next_allowed, pause)`: `status` returns a tuple of these.
+- `NotificationPolicyError` is the base of `PolicyConfigError`, `NaiveDatetimeError`, `NotPausableError`,
+  `PauseEndError` and `PolicyStoreError`. `UnknownPolicyKeyError` is a `NotPausableError`.
 
 ## See Also
 
