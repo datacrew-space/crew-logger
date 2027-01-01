@@ -10,6 +10,14 @@ from ..trace_links import template_problem
 OutputMode = Literal["cloud", "console", "file", "multi"]
 
 
+def check_trace_url(template: Optional[str]) -> None:
+    """Raise LogTraceURLError if ``template`` is set and cannot be used to build links."""
+    if template is not None:
+        problem = template_problem(template)
+        if problem:
+            raise LogTraceURLError(f"trace_url {problem}")
+
+
 @dataclass
 class LogConfig(ABC):
     """Abstract base configuration for logging system"""
@@ -32,10 +40,11 @@ class LogConfig(ABC):
     trace_url: Optional[str] = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
-        if self.trace_url is not None:
-            problem = template_problem(self.trace_url)
-            if problem:
-                raise LogTraceURLError(f"trace_url {problem}")
+        check_trace_url(self.trace_url)
+        # A mixin listed after the config class has its own hook.
+        parent_hook = getattr(super(), "__post_init__", None)
+        if parent_hook is not None:
+            parent_hook()
 
     @abstractmethod
     def validate_config(self) -> bool:

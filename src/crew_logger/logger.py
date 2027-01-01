@@ -46,7 +46,7 @@ from . import trace_links
 from .client.enums import LogLevel
 from .client.exceptions import LogConfigError, LogEventError
 from .client.models import LogEntry, correlation_manager
-from .configs.base import LogConfig
+from .configs.base import LogConfig, check_trace_url
 from .configs.console import ConsoleLogConfig
 from .configs.multi_handler import HandlerConfig, MultiHandlerLogConfig
 from .events import Event, Log, Notification
@@ -58,6 +58,7 @@ from .handlers.cloud.gcp import GCPLoggingHandler
 from .handlers.cloud.langsmith import LangSmithHandler
 from .handlers.console import ConsoleHandler
 from .handlers.file import FileHandler
+from .redaction import redact
 
 
 class CrewLogger:
@@ -115,6 +116,7 @@ class CrewLogger:
 
         Raises:
             LogConfigError: If the configuration is invalid.
+            LogTraceURLError: If ``config.trace_url`` is not a usable template.
 
         Example:
             >>> from crew_logger import CrewLogger, ConsoleLogConfig, LogLevel
@@ -125,6 +127,8 @@ class CrewLogger:
             The logger attempts to start a background flush task if an event loop
             is running. If not, the task starts on the first log call.
         """
+        # Again here: a config subclass's own __post_init__ may not call super().
+        check_trace_url(config.trace_url)
         self.config = config
         self.app_name = app_name
         self.handlers: List[LogHandler] = []
@@ -416,7 +420,8 @@ class CrewLogger:
     def _make_event_entry[E: Event](self, event: E) -> tuple[E, LogEntry]:
         """Complete ``event`` from the logger and correlation, and build its entry.
 
-        The entry takes its message and status from the serialised (redacted) Event.
+        The entry takes its message and status from the serialised (redacted) Event,
+        and redacts the values it copies from the Event itself.
         """
         if not isinstance(event, Event):
             raise LogEventError(f"emit takes an Event, not {type(event).__name__}")
@@ -444,29 +449,34 @@ class CrewLogger:
             if event.trace_url is None and self.config.trace_url is not None:
                 update["trace_url"] = trace_links.fill(self.config.trace_url, trace_id)
         emitted = event.model_copy(update=update)
-        if correlation and correlation.trace_id != emitted.trace_id:
+        # Redacted by content, not by name: a registered name must not blank the ids.
+        trace_id = redact(emitted.trace_id)
+        if correlation and correlation.trace_id != trace_id:
             # The Event names its own trace: this logger's spans are not its parents.
             correlation = dataclasses.replace(
-                correlation, trace_id=emitted.trace_id, parent_span_id=None
+                correlation, trace_id=trace_id, parent_span_id=None
             )
 
         data = emitted.to_dict()
+        # A registered name can replace a whole part with the redaction text.
         if isinstance(emitted, Log):
-            level, message = emitted.level, data["log"]["message"]
+            level, part = emitted.level, data["log"]
+            message = part["message"] if isinstance(part, dict) else part
         else:
-            subject = data["subject"]
-            level = LogLevel.INFO
-            message = f"{data['type']} {subject['kind']}/{subject['id']}"
+            level, part = LogLevel.INFO, data["subject"]
+            if isinstance(part, dict):
+                part = f"{part['kind']}/{part['id']}"
+            message = f"{data['type']} {part}"
         entry = LogEntry.create(
             level=level,
             message=message,
-            app_name=f"crew_logger.{emitted.app}",
+            app_name=f"crew_logger.{redact(emitted.app)}",
             status=data["status"] or "info",
             correlation=correlation,
             request_id=request_id,
-            session_id=emitted.session_id,
+            session_id=redact(emitted.session_id),
         )
-        return emitted, dataclasses.replace(entry, id=emitted.id, event=data)
+        return emitted, dataclasses.replace(entry, id=redact(emitted.id), event=data)
 
     async def log(self, level: LogLevel, message: str, **context: Any) -> bool:
         """

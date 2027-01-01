@@ -47,6 +47,7 @@ from crew_logger.handlers.base import LogHandler
 from crew_logger.handlers.cloud.datadog import DatadogHandler
 from crew_logger.handlers.cloud.langsmith import LangSmithHandler
 from crew_logger.handlers.http import HttpLogHandler
+from crew_logger.redaction import _default, register_sensitive_names
 
 CANARY = "canary-value-7c1d"
 
@@ -862,3 +863,173 @@ def test_a_link_too_long_to_keep_is_left_out_and_the_note_written(
     emitted = logger.emit_sync(note(trace_id="t" * 2000))
     assert emitted.trace_url is None
     assert file_docs(tmp_path)[0]["event"]["trace_id"] == "t" * 2000
+
+
+# --- the whole serialised Event is redacted -----------------------------------
+
+SECRET_URL = f"https://example.com/p?api_key={CANARY}"
+
+
+@pytest.mark.parametrize("output_format", ["json", "text"])
+def test_a_credential_in_the_subject_id_is_not_written(
+    tmp_path: Any, capsys: pytest.CaptureFixture, output_format: str
+) -> None:
+    target = tmp_path / "events.log"
+    config = build_config(
+        ConsoleLogConfig(format=output_format),
+        ConsoleLogConfig(
+            output_mode="file", destination=str(target), format=output_format
+        ),
+    )
+    logger = CrewLogger(config, "shop")
+    emitted = logger.emit_sync(
+        Notification(
+            type="crawler.page.failed",
+            tier="attention",
+            subject=EventSubject(kind="page", id=SECRET_URL),
+        )
+    )
+
+    out = capsys.readouterr().out
+    filed = target.read_text(encoding="utf-8")
+    for text in (out, filed):
+        assert "crawler.page.failed page/https://example.com/p" in text
+        assert CANARY not in text
+    if output_format == "json":
+        assert file_docs(tmp_path)[0]["event"] == emitted.to_dict()
+    assert emitted.subject.id == SECRET_URL  # the object itself is not changed
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"subject": EventSubject(kind=SECRET_URL, id="1")},
+        {"dedupe_key": SECRET_URL},
+        {"origin": EventOrigin(surface=SECRET_URL)},
+        {"origin": EventOrigin(surface="cli", ref=SECRET_URL)},
+        {"attention_key": SECRET_URL},
+        {"resolves": SECRET_URL},
+        {"app": SECRET_URL},
+        {"host": SECRET_URL},
+        {"organization": SECRET_URL},
+        {"session_id": SECRET_URL},
+        {"trace_id": SECRET_URL},
+        {"id": SECRET_URL},
+    ],
+    ids=lambda kwargs: "-".join(kwargs),
+)
+def test_every_serialised_field_is_redacted(kwargs: dict) -> None:
+    assert CANARY not in json.dumps(note(**kwargs).to_dict())
+
+
+@pytest.mark.parametrize("output_format", ["json", "text"])
+@pytest.mark.parametrize("name", ["app", "session_id", "trace_id", "id"])
+def test_the_record_around_an_event_is_redacted_too(
+    tmp_path: Any, name: str, output_format: str
+) -> None:
+    logger = linked_logger(tmp_path, format=output_format)
+    logger.emit_sync(note(**{name: SECRET_URL}))
+    assert CANARY not in (tmp_path / "events.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["subject", "log"])
+def test_a_registered_name_that_hides_a_whole_part_does_not_break_emit(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(_default, "_extra", _default._extra)  # restored afterwards
+    register_sensitive_names(name)
+    logger = linked_logger(tmp_path)
+    failed = JobFailed(subject=subject(), message="boom")
+    sent = failed if name == "log" else note()
+    logger.emit_sync(sent)
+    (doc,) = file_docs(tmp_path)
+    assert doc["event"][name] == "[REDACTED]"
+    assert "[REDACTED]" in doc["message"]
+
+
+# --- config hooks and the template --------------------------------------------
+
+
+class Hook:
+    """A mixin listed after the config class, with its own dataclass hook."""
+
+    hooked = False
+
+    def __post_init__(self) -> None:
+        self.hooked = True
+
+
+def test_a_mixin_hook_after_the_config_class_still_runs() -> None:
+    @dataclasses.dataclass
+    class Mixed(ConsoleLogConfig, Hook):
+        pass
+
+    assert Mixed().hooked
+
+
+def test_a_config_that_skips_the_base_hook_is_still_checked_by_the_logger() -> None:
+    @dataclasses.dataclass
+    class Skips(ConsoleLogConfig):
+        def __post_init__(self) -> None:
+            pass
+
+    config = Skips(trace_url=f"ftp://example.com/{CANARY}")
+    with pytest.raises(LogTraceURLError) as caught:
+        CrewLogger(config, "shop")
+    assert CANARY not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "https://example.com{trace_id}/",
+        "https://example.com{trace_id}",
+        "https://{trace_id}/",
+        "https://{trace_id}.example.com/t",
+    ],
+)
+def test_the_placeholder_cannot_be_in_the_host(template: str) -> None:
+    with pytest.raises(LogTraceURLError) as caught:
+        ConsoleLogConfig(trace_url=template)
+    assert "host" in str(caught.value)
+    assert "example.com" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "https://example.com/{trace_id}",
+        "https://example.com?t={trace_id}",
+        "https://example.com#{trace_id}",
+    ],
+)
+def test_the_placeholder_can_follow_the_host(template: str) -> None:
+    assert ConsoleLogConfig(trace_url=template).trace_url == template
+
+
+# --- identity and spans -------------------------------------------------------
+
+
+def test_an_empty_id_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        event(id="")
+
+    class Blank(Event):
+        id: str = ""
+
+    with pytest.raises(ValidationError):
+        Blank(type="a.b", subject=subject())
+
+
+def test_an_event_on_its_own_trace_has_no_parent_span_from_this_logger(
+    tmp_path: Any,
+) -> None:
+    logger = linked_logger(tmp_path)
+    logger.emit_sync(event())
+    logger.emit_sync(event())  # follows the first: has a parent
+    logger.emit_sync(event(trace_id="t-elsewhere"))
+
+    _, follower, elsewhere = [d["correlation"] for d in file_docs(tmp_path)]
+    assert follower["parent_span_id"] is not None
+    assert elsewhere["trace_id"] == "t-elsewhere"
+    assert elsewhere["parent_span_id"] is None

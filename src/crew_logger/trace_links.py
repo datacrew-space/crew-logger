@@ -41,7 +41,10 @@ def template_problem(template: Any) -> Optional[str]:
     sample = template.replace(PLACEHOLDER, "x")
     if "{" in sample or "}" in sample:
         return f"may only contain the placeholder {PLACEHOLDER}"
-    return url_problem(sample)
+    problem = url_problem(sample)
+    if problem is None and PLACEHOLDER in urlsplit(template).netloc:
+        return f"must not have {PLACEHOLDER} in the host"
+    return problem
 
 
 def fill(template: str, trace_id: str) -> Optional[str]:
