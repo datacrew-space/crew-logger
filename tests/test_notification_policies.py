@@ -361,6 +361,30 @@ def test_a_send_after_the_held_wait_ended_doubles_it(path):
     assert wait_after_send(changed, "k", NOW + minutes(12)) == minutes(20)
 
 
+@pytest.mark.parametrize("held_first", [False, True])
+def test_a_send_during_a_wait_never_resets_it_and_the_next_one_starts_over(
+    path, held_first
+):
+    policies = build(path, door(30))
+    start, wait = NOW, wait_after_send(policies, "door.front", NOW)
+    for _ in range(4):
+        for at in range(5, int(wait / minutes(1)), 5):
+            policies.held("door.front", start + minutes(at))
+        start += wait
+        wait = wait_after_send(policies, "door.front", start)
+    assert wait == minutes(240)
+    if held_first:
+        policies.held("door.front", start + minutes(100))
+    during = start + minutes(105)
+    assert wait_after_send(policies, "door.front", during) == minutes(240)
+    after = during + minutes(240)
+    # Watched closely from here on: only the remembered absence can start it over.
+    for at in range(10, 240, 25):
+        policies.held("door.front", during + minutes(at))
+    assert wait_after_send(policies, "door.front", after) == minutes(15)
+    assert wait_after_send(policies, "door.front", after + minutes(15)) == minutes(30)
+
+
 # --- pauses -----------------------------------------------------------------------
 
 
@@ -440,7 +464,7 @@ def test_recording_never_removes_another_instances_pause(path):
 def test_two_threads_recording_at_once_lose_no_update(path, log_text, monkeypatch):
     def count_up(_policy, previous, _now):
         time.sleep(0.005)  # widen the gap between the read and the write
-        return previous.minutes + 1 if previous else 1
+        return (previous.minutes + 1 if previous else 1), False
 
     monkeypatch.setattr(notification_policies, "_next_wait", count_up)
     instances = [build(path) for _ in range(2)]
@@ -460,33 +484,38 @@ def test_two_threads_recording_at_once_lose_no_update(path, log_text, monkeypatc
     assert log_text() == ""
 
 
-def count_in_a_process(path, start, reading, other_reading):
+def count_in_a_process(path, ready, start, reading, other_reading):
     """Add one to the stored wait, pausing between the read and the write."""
     notification_store.BUSY_TIMEOUT_SECONDS = 10
 
     def count_up(previous):
         reading.set()
         if other_reading is not None:
-            other_reading.wait(0.3)
-        return previous.minutes + 1
+            other_reading.wait(1)
+        return previous.minutes + 1, False
 
-    if start is not None and not start.wait(60):
-        raise TimeoutError("the other process never read")
+    if start is None:
+        if not ready.wait(60):
+            raise TimeoutError("the other process never started")
+    else:
+        ready.set()
+        if not start.wait(60):
+            raise TimeoutError("the other process never read")
     notification_store.Store(path).write_sent("disk.full", NOW, count_up)
 
 
 def test_a_second_process_cannot_read_while_one_is_updating(policies, path):
     policies.sent("disk.full", NOW)
     context = multiprocessing.get_context("spawn")
-    first_reading, second_reading = context.Event(), context.Event()
+    ready, first_reading, second_reading = (context.Event() for _ in range(3))
     workers = [
         context.Process(
             target=count_in_a_process,
-            args=(path, None, first_reading, second_reading),
+            args=(path, ready, None, first_reading, second_reading),
         ),
         context.Process(
             target=count_in_a_process,
-            args=(path, first_reading, second_reading, None),
+            args=(path, ready, first_reading, second_reading, None),
         ),
     ]
     for worker in workers:

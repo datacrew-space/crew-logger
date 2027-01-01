@@ -92,7 +92,8 @@ wait or a pause: the current hold runs its course, and the send after it starts 
 Call `held` every time `decide` answers hold, as in the example. Without it a long wait looks like an
 absence: when `forget_after_minutes` is no longer than the waits, the back-off never grows.
 
-A second `sent` while a wait is still running, such as two processes sending at once, keeps the wait length.
+A second `sent` while a wait is still running, such as two processes sending at once, keeps the wait length,
+even after an absence: the send after that one starts over.
 A wait is never longer than the longest the policy allows today. If the clock is set back, a wait that now
 starts in the future is ignored. A pause keeps the end time it was given.
 
@@ -131,6 +132,6 @@ out a stored row that it cannot read, and logs its key.
 
 `by` and `reason` are redacted before they are stored, then cut to 100 and 500 characters. Redaction is
 [by name](../SECURITY.md): `api_key=...` is hidden, also when the value is quoted, and so are the user and
-password of a URL. A secret in ordinary prose (`api_key: ...`, or the bare value) is not, and an unquoted
-value ends at the first space. Keys are stored as given, because they have to match, and are redacted the same way in
+password of a URL. A secret in ordinary prose (`api_key: ...`, `api_key = ...` with spaces, `--password ...`,
+JSON inside a sentence, or the bare value) is not, and an unquoted value ends at the first space. Keys are stored as given, because they have to match, and are redacted the same way in
 status, results, errors and log lines. Do not put secrets in keys.

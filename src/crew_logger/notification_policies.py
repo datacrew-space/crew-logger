@@ -226,22 +226,23 @@ def _starts_over(policy: _Policy, wait: Wait, now: datetime) -> bool:
     )
 
 
-def _next_wait(policy: _Policy, previous: Wait | None, now: datetime) -> float:
-    if (
-        policy.kind != "back_off"
-        or previous is None
-        or _starts_over(policy, previous, now)
-    ):
-        return policy.first
+def _next_wait(
+    policy: _Policy, previous: Wait | None, now: datetime
+) -> tuple[float, bool]:
+    """The wait a send starts, and whether the send after it must start over."""
+    if policy.kind != "back_off" or previous is None:
+        return policy.first, False
+    starts_over = _starts_over(policy, previous, now)
     # As long as decide holds it.
     length = min(previous.minutes, policy.longest)
-    # A second send while the wait is running, or just out of order, changes nothing.
+    # A second send while the wait is running, or just out of order, keeps the length; a new
+    # episode seen meanwhile is remembered for the send after it.
     if abs(now - previous.sent) < timedelta(minutes=length):
-        return max(length, policy.first)
+        return max(length, policy.first), starts_over
     # Further in the past than that means the clock was set back.
-    if now < previous.sent:
-        return policy.first
-    return min(max(length * 2, policy.first), policy.longest)
+    if starts_over or now < previous.sent:
+        return policy.first, False
+    return min(max(length * 2, policy.first), policy.longest), False
 
 
 def _hold(

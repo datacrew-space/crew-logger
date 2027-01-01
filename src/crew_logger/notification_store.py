@@ -221,7 +221,10 @@ class Store:
         return parsed(wait_rows, _wait), parsed(pause_rows, _pause), problems
 
     def write_sent(
-        self, key: str, now: datetime, next_minutes: Callable[[Wait | None], float]
+        self,
+        key: str,
+        now: datetime,
+        next_wait: Callable[[Wait | None], tuple[float, bool]],
     ) -> None:
         """Start a wait whose length follows from the one before. A corrupt row is replaced."""
         with self._writing() as db:
@@ -232,8 +235,8 @@ class Store:
                 previous = None
             stamp = now.isoformat()
             db.execute(
-                "INSERT OR REPLACE INTO waits VALUES (?, ?, ?, ?, 0)",
-                (key, stamp, stamp, next_minutes(previous)),
+                "INSERT OR REPLACE INTO waits VALUES (?, ?, ?, ?, ?)",
+                (key, stamp, stamp, *next_wait(previous)),
             )
 
     def write_seen(
