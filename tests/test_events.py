@@ -1033,3 +1033,33 @@ def test_an_event_on_its_own_trace_has_no_parent_span_from_this_logger(
     assert follower["parent_span_id"] is not None
     assert elsewhere["trace_id"] == "t-elsewhere"
     assert elsewhere["parent_span_id"] is None
+
+
+# A trace id an app sets from a request can be a URL with a credential in it.
+TRACE_WITH_SECRET = f"https://example.com/r?api_key={CANARY}"
+
+
+def test_a_credential_in_a_trace_id_does_not_reach_the_link(tmp_path: Any) -> None:
+    logger = linked_logger(tmp_path, trace_url=LINK)
+    emitted = logger.emit_sync(note(trace_id=TRACE_WITH_SECRET))
+
+    assert emitted.trace_url is not None
+    assert CANARY not in emitted.trace_url
+    assert CANARY not in json.dumps(emitted.to_dict())
+    assert CANARY not in json.dumps(file_docs(tmp_path))
+
+
+def test_a_trace_id_that_redaction_changes_keeps_its_parent_span(
+    tmp_path: Any,
+) -> None:
+    logger = linked_logger(tmp_path)
+    token = correlation_manager.trace_id_var.set(TRACE_WITH_SECRET)
+    try:
+        logger.emit_sync(event())
+        logger.emit_sync(event())
+    finally:
+        correlation_manager.trace_id_var.reset(token)
+
+    first, second = [d["correlation"] for d in file_docs(tmp_path)]
+    assert second["parent_span_id"] == first["span_id"]
+    assert CANARY not in json.dumps([first, second])

@@ -447,7 +447,10 @@ class CrewLogger:
             )
             update["trace_id"] = trace_id
             if event.trace_url is None and self.config.trace_url is not None:
-                update["trace_url"] = trace_links.fill(self.config.trace_url, trace_id)
+                # Redacted first: percent-encoding would hide a credential from redact().
+                update["trace_url"] = trace_links.fill(
+                    self.config.trace_url, redact(trace_id)
+                )
         emitted = event.model_copy(update=update)
         # Values copied from the Event are redacted as bare values, which hides URL
         # and form credentials. A registered name does not blank the ids.
