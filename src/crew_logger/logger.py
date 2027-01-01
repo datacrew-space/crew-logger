@@ -31,6 +31,7 @@ import asyncio
 import atexit
 import contextlib
 import contextvars
+import dataclasses
 import os
 import sys
 import threading
@@ -42,11 +43,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from .client.enums import LogLevel
-from .client.exceptions import LogConfigError
+from .client.exceptions import LogConfigError, LogEventError
 from .client.models import LogEntry, correlation_manager
 from .configs.base import LogConfig
 from .configs.console import ConsoleLogConfig
 from .configs.multi_handler import HandlerConfig, MultiHandlerLogConfig
+from .events import Event, Log
 from .handlers.base import LogHandler
 from .handlers.cloud.aws import AWSCloudWatchHandler
 from .handlers.cloud.azure import AzureLogAnalyticsHandler
@@ -410,6 +412,52 @@ class CrewLogger:
             error=context.get("error"),
         )
 
+    def _make_event_entry[E: Event](self, event: E) -> tuple[E, LogEntry]:
+        """Complete ``event`` from the logger and correlation, and build its entry.
+
+        The entry takes its message and status from the serialised (redacted) Event.
+        """
+        if not isinstance(event, Event):
+            raise LogEventError(f"emit takes an Event, not {type(event).__name__}")
+
+        correlation = request_id = session_id = None
+        if self.config.correlation_enabled:
+            correlation = self.correlation_manager.get_or_create_correlation()
+            request_id = self.correlation_manager.request_id_var.get()
+            session_id = self.correlation_manager.session_id_var.get()
+
+        defaults = {
+            "app": self.app_name,
+            "trace_id": correlation.trace_id if correlation else None,
+            "session_id": session_id,
+        }
+        emitted = event.model_copy(
+            update={k: v for k, v in defaults.items() if getattr(event, k) is None}
+        )
+        if correlation and correlation.trace_id != emitted.trace_id:
+            # The Event names its own trace: this logger's spans are not its parents.
+            correlation = dataclasses.replace(
+                correlation, trace_id=emitted.trace_id, parent_span_id=None
+            )
+
+        data = emitted.to_dict()
+        if isinstance(emitted, Log):
+            level, message = emitted.level, data["log"]["message"]
+        else:
+            subject = data["subject"]
+            level = LogLevel.INFO
+            message = f"{data['type']} {subject['kind']}/{subject['id']}"
+        entry = LogEntry.create(
+            level=level,
+            message=message,
+            app_name=f"crew_logger.{emitted.app}",
+            status=data["status"] or "info",
+            correlation=correlation,
+            request_id=request_id,
+            session_id=emitted.session_id,
+        )
+        return emitted, dataclasses.replace(entry, id=emitted.id, event=data)
+
     async def log(self, level: LogLevel, message: str, **context: Any) -> bool:
         """
         Log a message with structured context.
@@ -470,7 +518,39 @@ class CrewLogger:
         entry = self._make_entry(level, message, context)
         if entry is None:
             return True
+        return await self._write(entry)
 
+    async def emit[E: Event](self, event: E) -> E:
+        """Emit an Event, with the same write guarantees as :meth:`log`.
+
+        Args:
+            event: An :class:`~crew_logger.events.Event` or a subclass of it. An
+                Event with no level is written as INFO and is not level filtered.
+
+        Returns:
+            The emitted Event: the same ``id``, with ``app``, ``trace_id`` and
+            ``session_id`` filled in where they were unset.
+
+        Raises:
+            LogEventError: ``event`` is not an Event.
+
+        Example:
+            >>> emitted = await logger.emit(
+            ...     Event(type="my-app.job.seen", subject=EventSubject(kind="job", id="1"))
+            ... )
+        """
+        emitted, entry = self._make_event_entry(event)
+        await self._write(entry)
+        return emitted
+
+    def emit_sync[E: Event](self, event: E) -> E:
+        """Synchronous :meth:`emit`, with the same write guarantees as :meth:`log_sync`."""
+        emitted, entry = self._make_event_entry(event)
+        self._write_sync(entry)
+        return emitted
+
+    async def _write(self, entry: LogEntry) -> bool:
+        """The awaited write path shared by :meth:`log` and :meth:`emit`."""
         self._ensure_flush_task()
 
         # Prevent unbounded growth of the network queue if sends keep failing.
@@ -621,9 +701,7 @@ class CrewLogger:
             for handler in self.handlers:
                 if handler.writes_inline:
                     continue
-                filtered = [
-                    e for e in entries if handler.config.level.should_log(e.level)
-                ]
+                filtered = _entries_for(handler, entries)
                 if filtered:
                     self._deferred.setdefault(handler, []).extend(filtered)
             return entries
@@ -663,9 +741,7 @@ class CrewLogger:
                 for handler in self.handlers:
                     if not handler.writes_inline:
                         continue
-                    filtered = [
-                        e for e in entries if handler.config.level.should_log(e.level)
-                    ]
+                    filtered = _entries_for(handler, entries)
                     if not filtered:
                         continue
                     try:
@@ -918,8 +994,11 @@ class CrewLogger:
         A handler that fails is reported on stderr, not raised.
         """
         entry = self._make_entry(level, message, context)
-        if entry is None:
-            return
+        if entry is not None:
+            self._write_sync(entry)
+
+    def _write_sync(self, entry: LogEntry) -> None:
+        """The blocking write path shared by :meth:`log_sync` and :meth:`emit_sync`."""
         with self._lock:
             self.buffer.append(entry)
         self._drain_to_inline()
@@ -1039,6 +1118,26 @@ class CrewLogger:
         # Close handlers
         for handler in self.handlers:
             await handler.close()
+
+
+def _entries_for(handler: LogHandler, entries: List[LogEntry]) -> List[LogEntry]:
+    """What ``handler`` is sent out of ``entries``.
+
+    Ordinary entries are passed on as they are (an await's verdict is tracked by
+    object identity). A handler that does not accept events gets a Log without its
+    ``event``, and none of the Events that have no level. Those skip the level filter.
+    """
+    selected: List[LogEntry] = []
+    for entry in entries:
+        event = entry.event
+        if event is not None and "log" not in event:
+            if handler.config.accept_events:
+                selected.append(entry)
+        elif handler.config.level.should_log(entry.level):
+            if event is not None and not handler.config.accept_events:
+                entry = dataclasses.replace(entry, event=None)
+            selected.append(entry)
+    return selected
 
 
 def _report_handler_failure(handler: LogHandler, exc: BaseException) -> None:

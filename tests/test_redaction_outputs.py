@@ -17,7 +17,10 @@ from crew_logger import CrewLogger, redaction
 from crew_logger.client.enums import LogLevel
 from crew_logger.client.models import HTTPDetails, LogEntity, LogEntry
 from crew_logger.configs.console import ConsoleLogConfig
+from crew_logger.configs.multi_handler import HandlerConfig, MultiHandlerLogConfig
 from crew_logger.decorators import LogDecoratorConfig, _sanitize_params, log_call
+from crew_logger.events import EventSubject, NotificationLog
+from crew_logger.handlers.base import LogHandler
 from crew_logger.llm import LLMCall
 
 CANARY = "canary-value-9f3a"
@@ -526,3 +529,58 @@ def test_datadog_keeps_the_event_when_http_details_fail_closed(monkeypatch) -> N
     entry.http_details.headers = {BadKey(): "a"}
     assert asyncio.run(handler._send_to_cloud([entry])) is True
     assert posted and posted[0][0]["http_details"]["method"] == "POST"
+
+
+# --- emitted events ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("fmt", ["json", "text"])
+@pytest.mark.parametrize("cloud_accepts", [True, False])
+def test_event_secrets_reach_no_output(
+    fmt: str,
+    cloud_accepts: bool,
+    tmp_path: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A fake ``api_key`` in an Event's attributes, message and status."""
+    sent: List[str] = []
+
+    class Cloud(LogHandler):
+        async def write(self, entries: List[LogEntry]) -> bool:
+            sent.extend(e.to_json() + repr(e) for e in entries)
+            return True
+
+        async def flush(self) -> bool:
+            return True
+
+    path = tmp_path / "out.log"
+    config = MultiHandlerLogConfig(
+        handlers=[
+            HandlerConfig(type="console", config=ConsoleLogConfig(format=fmt)),
+            HandlerConfig(
+                type="file",
+                config=ConsoleLogConfig(
+                    output_mode="file", destination=str(path), format=fmt
+                ),
+            ),
+        ]
+    )
+    logger = CrewLogger(config, "t")
+    logger.handlers.append(Cloud(ConsoleLogConfig(accept_events=cloud_accepts)))
+    emitted = logger.emit_sync(
+        NotificationLog(
+            type="a.b",
+            subject=EventSubject(kind="k", id="1"),
+            level=LogLevel.INFO,
+            message=f"https://example.com/?api_key={CANARY}",
+            status=f"api_key={CANARY}",
+            tier="progress",
+            attributes={"api_key": CANARY, "nested": {"password": CANARY}},
+        )
+    )
+
+    out = capsys.readouterr().out
+    written = path.read_text(encoding="utf-8")
+    for output in (out, written, *sent, repr(emitted), json.dumps(emitted.to_dict())):
+        assert CANARY not in output
+    assert out and written and sent

@@ -66,6 +66,8 @@ class ConsoleHandler(LogHandler):
             level = colorize(entry.level.value.upper(), color)
             app_name = colorize(entry.app_name, "blue")
             log_line = f"{timestamp} {level} {app_name}: {entry.message}"
+            if entry.event is not None:
+                log_line = f"{log_line} | id={entry.id}"
             error_message = None
             error_stack = None
             if entry.error and isinstance(entry.error, dict):

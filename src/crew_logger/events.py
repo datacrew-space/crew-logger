@@ -141,30 +141,31 @@ class Event(_Record):
     def to_dict(self) -> Dict[str, Any]:
         """The serialised form, with credential-like values hidden.
 
+        ``attributes``, ``status``, the log message and the origin's ``ref`` go
+        through :mod:`crew_logger.redaction`.
+
         The optional parts are nested under ``log`` and ``notification``; an absent
         part is an absent key. The class name is never written.
         """
         origin = self.origin
-        return redact(
-            {
-                "id": self.id,
-                "type": self.type,
-                "subject": {"kind": self.subject.kind, "id": self.subject.id},
-                "occurred_at": self.occurred_at.isoformat(),
-                "status": self.status,
-                "attributes": self.attributes,
-                "dedupe_key": self.dedupe_key,
-                "origin": None
-                if origin is None
-                else {"surface": origin.surface, "ref": origin.ref},
-                "app": self.app,
-                "host": self.host,
-                "organization": self.organization,
-                "trace_id": self.trace_id,
-                "session_id": self.session_id,
-                **self._parts(),
-            }
-        )
+        return {
+            "id": self.id,
+            "type": self.type,
+            "subject": {"kind": self.subject.kind, "id": self.subject.id},
+            "occurred_at": self.occurred_at.isoformat(),
+            "status": redact(self.status),
+            "attributes": redact(self.attributes),
+            "dedupe_key": self.dedupe_key,
+            "origin": None
+            if origin is None
+            else {"surface": origin.surface, "ref": redact(origin.ref)},
+            "app": self.app,
+            "host": self.host,
+            "organization": self.organization,
+            "trace_id": self.trace_id,
+            "session_id": self.session_id,
+            **self._parts(),
+        }
 
     def _parts(self) -> Dict[str, Any]:
         """The optional parts. Each subclass adds its own and calls ``super()``."""
@@ -187,7 +188,7 @@ class Log(Event):
     message: str
 
     def _parts(self) -> Dict[str, Any]:
-        part = {"level": self.level.value.lower(), "message": self.message}
+        part = {"level": self.level.value.lower(), "message": redact(self.message)}
         return {"log": part, **super()._parts()}
 
 

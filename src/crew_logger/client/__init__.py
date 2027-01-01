@@ -3,6 +3,7 @@
 from .enums import LogLevel
 from .exceptions import (
     LogConfigError,
+    LogEventError,
     LoggingError,
     LogHandlerError,
     LogWriteError,
@@ -26,6 +27,7 @@ __all__ = [
     # Models
     "LogEntity",
     "LogEntry",
+    "LogEventError",
     "LogHandlerError",
     # Enums
     "LogLevel",

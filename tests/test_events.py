@@ -1,9 +1,15 @@
 """Event, Log, Notification and NotificationLog: the classes and how they are emitted."""
 
+import asyncio
+import dataclasses
 import datetime as dt
+import functools
+import json
 import re
 import socket
-from typing import Any
+import sys
+import types
+from typing import Any, List
 
 import pytest
 from pydantic import ValidationError
@@ -11,15 +17,27 @@ from pydantic import ValidationError
 import crew_logger
 from crew_logger import (
     OPERATOR_ORGANIZATION,
+    ConsoleLogConfig,
+    CrewLogger,
+    DatadogLogConfig,
     Event,
     EventOrigin,
     EventSubject,
+    HttpLogConfig,
+    LangSmithLogConfig,
     Log,
     LogLevel,
+    MultiHandlerLogConfig,
     Notification,
     NotificationLog,
     Tier,
+    correlation_manager,
 )
+from crew_logger.client.exceptions import LogEventError, LoggingError
+from crew_logger.client.models import LogEntry
+from crew_logger.configs.multi_handler import HandlerConfig
+from crew_logger.handlers.base import LogHandler
+from crew_logger.handlers.cloud.datadog import DatadogHandler
 
 CANARY = "canary-value-7c1d"
 
@@ -28,6 +46,16 @@ class JobFailed(NotificationLog):
     type: str = "my-app.job.failed"
     tier: Tier = "attention"
     level: LogLevel = LogLevel.ERROR
+
+
+def run_async(test: Any) -> Any:
+    """Run an async test: this repository has no async pytest plugin."""
+
+    @functools.wraps(test)
+    def wrapper(*args: Any, **kwargs: Any) -> None:
+        asyncio.run(test(*args, **kwargs))
+
+    return wrapper
 
 
 def subject() -> EventSubject:
@@ -190,3 +218,325 @@ def test_public_names_are_exported() -> None:
         "Tier",
     ):
         assert name in crew_logger.__all__
+
+
+# --- the log entry ------------------------------------------------------------
+
+
+def test_every_ordinary_entry_has_its_own_id() -> None:
+    first, second = (LogEntry.create(level=LogLevel.INFO, message="m") for _ in "ab")
+    assert re.fullmatch(r"[0-9a-f]{32}", first.to_dict()["id"])
+    assert first.id != second.id
+    assert "event" not in first.to_dict()
+
+
+# --- emitting -----------------------------------------------------------------
+
+
+class Capture(LogHandler):
+    """A network-style handler that keeps what it was sent."""
+
+    def __init__(self, **config: Any) -> None:
+        super().__init__(DatadogLogConfig(api_key="k", **config))
+        self.docs: List[dict] = []
+
+    async def write(self, entries: List[LogEntry]) -> bool:
+        self.docs.extend(e.to_dict() for e in entries)
+        return True
+
+    async def flush(self) -> bool:
+        return True
+
+
+class Broken(Capture):
+    async def write(self, _entries: List[LogEntry]) -> bool:
+        raise OSError("backend down")
+
+
+def make_logger(
+    tmp_path: Any, console: LogLevel = LogLevel.INFO, **console_kwargs: Any
+) -> CrewLogger:
+    """Console and file handlers, both JSON unless told otherwise."""
+    file_config = ConsoleLogConfig(
+        output_mode="file", destination=str(tmp_path / "events.log")
+    )
+    config = MultiHandlerLogConfig(
+        handlers=[
+            HandlerConfig(
+                type="console",
+                config=ConsoleLogConfig(level=console, **console_kwargs),
+            ),
+            HandlerConfig(type="file", config=file_config),
+        ]
+    )
+    return CrewLogger(config, "shop")
+
+
+def file_docs(tmp_path: Any) -> List[dict]:
+    text = (tmp_path / "events.log").read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def console_docs(out: str) -> List[dict]:
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    return [json.loads(line) for line in plain.splitlines()]
+
+
+@run_async
+async def test_emitting_a_subclass_reaches_console_and_file_with_one_id(
+    tmp_path: Any, capsys: pytest.CaptureFixture
+) -> None:
+    logger = make_logger(tmp_path)
+    failed = JobFailed(subject=subject(), message="boom", attributes={"tries": 2})
+    emitted = await logger.emit(failed)
+    await logger.close()
+
+    assert isinstance(emitted, JobFailed)
+    assert emitted.id == failed.id
+    (console,) = console_docs(capsys.readouterr().out)
+    (filed,) = file_docs(tmp_path)
+    for doc in (console, filed):
+        assert doc["id"] == doc["event"]["id"] == emitted.id
+        assert doc["event"] == emitted.to_dict()
+        assert (doc["level"], doc["message"]) == ("ERROR", "boom")
+        assert doc["app_name"] == "crew_logger.shop"
+        assert "extra" not in doc
+
+
+@run_async
+async def test_app_trace_and_session_are_filled_where_unset(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    logger.start_request()
+    trace = correlation_manager.trace_id_var.get()
+    session = correlation_manager.session_id_var.get()
+
+    filled = await logger.emit(event())
+    kept = await logger.emit(event(app="other", trace_id="t-1", session_id="s-1"))
+    await logger.close()
+
+    assert (filled.app, filled.trace_id, filled.session_id) == ("shop", trace, session)
+    assert (kept.app, kept.trace_id, kept.session_id) == ("other", "t-1", "s-1")
+    first, second = file_docs(tmp_path)
+    assert first["correlation"]["trace_id"] == trace
+    assert first["session_id"] == session
+    assert second["correlation"]["trace_id"] == "t-1"
+    assert second["session_id"] == "s-1"
+
+
+@run_async
+async def test_correlation_disabled_leaves_trace_unset() -> None:
+    config = ConsoleLogConfig(correlation_enabled=False)
+    logger = CrewLogger(config, "shop")
+    emitted = await logger.emit(event())
+    await logger.close()
+    assert (emitted.trace_id, emitted.session_id) == (None, None)
+
+
+@run_async
+async def test_bare_events_render_as_info_without_a_log_part(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    await logger.emit(event())
+    note = Notification(type="a.b", subject=subject(), tier="attention")
+    await logger.emit(note)
+    await logger.close()
+
+    first, second = file_docs(tmp_path)
+    assert (first["level"], first["message"]) == ("INFO", "my-app.job.seen job/j-1")
+    assert second["message"] == "a.b job/j-1"
+    assert "log" not in second["event"]
+    assert second["event"]["notification"]["tier"] == "attention"
+
+
+@run_async
+async def test_status_is_carried_and_defaults_to_info(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    await logger.emit(event())
+    await logger.emit(event(status="failed"))
+    await logger.close()
+    assert [d["status"] for d in file_docs(tmp_path)] == ["info", "failed"]
+
+
+@run_async
+async def test_plain_console_and_file_lines_show_the_id_of_events_only(
+    tmp_path: Any, capsys: pytest.CaptureFixture
+) -> None:
+    text_file = tmp_path / "plain.log"
+    config = MultiHandlerLogConfig(
+        handlers=[
+            HandlerConfig(type="console", config=ConsoleLogConfig(format="text")),
+            HandlerConfig(
+                type="file",
+                config=ConsoleLogConfig(
+                    output_mode="file", destination=str(text_file), format="text"
+                ),
+            ),
+        ]
+    )
+    logger = CrewLogger(config, "shop")
+    await logger.info("ordinary line")
+    emitted = await logger.emit(event())
+    await logger.close()
+
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    for lines in (out.splitlines(), text_file.read_text("utf-8").splitlines()):
+        assert lines[0].endswith("crew_logger.shop: ordinary line")
+        assert lines[1].endswith(f"my-app.job.seen job/j-1 | id={emitted.id}")
+
+
+@run_async
+async def test_console_level_filters_logs_but_not_bare_events(
+    tmp_path: Any, capsys: pytest.CaptureFixture
+) -> None:
+    logger = make_logger(tmp_path, console=LogLevel.WARNING)
+    cloud = Capture()
+    logger.handlers.append(cloud)
+
+    await logger.emit(
+        Log(type="a.b", subject=subject(), level=LogLevel.INFO, message="quiet")
+    )
+    await logger.emit(Notification(type="a.note", subject=subject(), tier="milestone"))
+    await logger.emit(event(type="a.seen"))
+    await logger.close()
+
+    shown = console_docs(capsys.readouterr().out)
+    assert [d["event"]["type"] for d in shown] == ["a.note", "a.seen"]
+    assert [d["message"] for d in cloud.docs] == ["quiet"]
+
+
+@run_async
+async def test_a_level_filtered_log_event_is_still_returned() -> None:
+    logger = CrewLogger(ConsoleLogConfig(level=LogLevel.ERROR), "shop")
+    quiet = Log(type="a.b", subject=subject(), level=LogLevel.INFO, message="m")
+    emitted = await logger.emit(quiet)
+    await logger.close()
+    assert (emitted.id, emitted.app) == (quiet.id, "shop")
+
+
+@run_async
+async def test_cloud_gets_a_log_line_without_the_event(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    cloud = Capture()
+    logger.handlers.append(cloud)
+    emitted = await logger.emit(
+        JobFailed(subject=subject(), message="boom", attributes={"order": "o-1"})
+    )
+    await logger.close()
+
+    (doc,) = cloud.docs
+    assert (doc["id"], doc["level"], doc["message"]) == (emitted.id, "ERROR", "boom")
+    assert "event" not in doc
+    assert "o-1" not in json.dumps(doc)
+    assert file_docs(tmp_path)[0]["event"]["attributes"] == {"order": "o-1"}
+
+
+@run_async
+async def test_a_handler_that_accepts_events_gets_them(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    cloud = Capture(accept_events=True)
+    logger.handlers.append(cloud)
+    emitted = await logger.emit(event(attributes={"order": "o-1"}))
+    await logger.close()
+    assert cloud.docs[0]["event"] == emitted.to_dict()
+
+
+def test_accept_events_defaults() -> None:
+    assert ConsoleLogConfig().accept_events is True
+    assert DatadogLogConfig(api_key="k").accept_events is False
+    assert LangSmithLogConfig(api_key="k").accept_events is False
+    assert HttpLogConfig().accept_events is False
+
+
+@pytest.mark.parametrize("accept", [True, False])
+def test_datadog_payload(accept: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: List[dict] = []
+
+    def post(_url: str, json: list, **_kwargs: Any) -> Any:
+        sent.extend(json)
+        return types.SimpleNamespace(status_code=202)
+
+    monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(post=post))
+    logger = CrewLogger(ConsoleLogConfig(), "shop")
+    logger.handlers = [
+        DatadogHandler(DatadogLogConfig(api_key="k", accept_events=accept))
+    ]
+    failed = JobFailed(
+        subject=subject(),
+        message="boom",
+        attributes={"api_key": CANARY, "at": dt.date(2026, 1, 2)},
+    )
+    logger.emit_sync(failed)
+
+    (doc,) = sent
+    assert doc["id"] == failed.id
+    assert ("event" in doc) is accept
+    assert CANARY not in json.dumps(doc)
+
+
+def test_sync_and_async_agree(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    failed = JobFailed(subject=subject(), message="boom", trace_id="t", session_id="s")
+
+    async def run() -> Event:
+        return await logger.emit(failed)
+
+    first = asyncio.run(run())
+    second = logger.emit_sync(failed)
+    asyncio.run(logger.close())
+
+    assert first == second
+    one, two = file_docs(tmp_path)
+    for doc in (one, two):
+        del doc["timestamp"], doc["correlation"]
+    assert one == two
+
+
+@run_async
+async def test_emit_sync_inside_a_running_loop_writes_before_returning(
+    tmp_path: Any,
+) -> None:
+    logger = make_logger(tmp_path)
+    emitted = logger.emit_sync(event())
+    assert file_docs(tmp_path)[0]["id"] == emitted.id
+    await logger.close()
+
+
+@pytest.mark.parametrize("value", ["a string", {"type": "a.b"}, None])
+def test_anything_but_an_event_is_refused(value: Any) -> None:
+    logger = CrewLogger(ConsoleLogConfig(), "shop")
+    assert issubclass(LogEventError, LoggingError)
+    with pytest.raises(LogEventError):
+        logger.emit_sync(value)
+    with pytest.raises(LogEventError):
+        asyncio.run(logger.emit(value))
+
+
+@run_async
+async def test_a_failing_handler_does_not_raise_into_the_caller(
+    tmp_path: Any, capsys: pytest.CaptureFixture
+) -> None:
+    logger = make_logger(tmp_path)
+    logger.handlers.append(Broken(accept_events=True))
+    emitted = await logger.emit(event())
+    assert logger.emit_sync(event()).app == "shop"
+    await logger.close()
+    assert emitted.id in capsys.readouterr().out
+
+
+def test_an_entry_with_an_event_redacts_it_in_repr_and_to_dict() -> None:
+    entry = dataclasses.replace(
+        LogEntry.create(level=LogLevel.INFO, message="m"),
+        event={"attributes": {"api_key": CANARY}},
+    )
+    assert CANARY not in repr(entry)
+    assert CANARY not in json.dumps(entry.to_dict())
+
+
+@run_async
+async def test_id_and_event_kwargs_still_go_to_extra(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    await logger.info("x", id="1", event="signup")
+    await logger.close()
+    (doc,) = file_docs(tmp_path)
+    assert doc["extra"] == {"id": "1", "event": "signup"}
+    assert doc["id"] != "1"
+    assert "event" not in doc

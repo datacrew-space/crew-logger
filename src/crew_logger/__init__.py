@@ -39,6 +39,7 @@ from .client import (
     HTTPDetails,
     LogEntity,
     LogEntry,
+    LogEventError,
     LogLevel,
     MultiTenant,
     correlation_manager,
@@ -109,6 +110,7 @@ __all__ = [
     "LogDecoratorConfig",
     "LogEntity",
     "LogEntry",
+    "LogEventError",
     # Core types
     "LogLevel",
     "MultiHandlerLogConfig",

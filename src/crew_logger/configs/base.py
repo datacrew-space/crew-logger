@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
 from ..client.enums import LogLevel
@@ -22,6 +22,9 @@ class LogConfig(ABC):
     include_traceback: bool = True
     max_buffer_size: int = 1000
     pretty_print: bool = False  # Pretty print JSON for development
+    #: True if the handler is sent Events: their ``event`` part and the Events that
+    #: have no level. False: a Log still arrives as an ordinary line, without them.
+    accept_events: bool = field(default=False, kw_only=True)
 
     @abstractmethod
     def validate_config(self) -> bool:

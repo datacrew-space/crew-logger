@@ -41,6 +41,8 @@ class FileHandler(LogHandler):
             text = entry.to_json() + "\n"
         else:
             text = f"[{entry.timestamp}] {entry.level.value} {entry.app_name}: {entry.message}"
+            if entry.event is not None:
+                text = f"{text} | id={entry.id}"
             error_message = None
             error_stack = None
             if entry.error and isinstance(entry.error, dict):
