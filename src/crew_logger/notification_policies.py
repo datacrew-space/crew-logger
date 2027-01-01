@@ -170,6 +170,21 @@ def _policy(key: str, entry: object, longest_pause: float) -> _Policy:
     )
 
 
+def _record_path(path: str | os.PathLike[str]) -> Path:
+    """``path`` made absolute, refusing what SQLite would not keep in a file."""
+    raw = os.fspath(path)
+    # Path() turns "" into "." and "./:memory:" into ":memory:".
+    if (
+        not isinstance(raw, str)
+        or not raw
+        or "\0" in raw
+        or str(Path(raw)) == ":memory:"
+        or str(Path(raw)).startswith("file:")
+    ):
+        raise PolicyConfigError("the record path must name a file on disk")
+    return Path(raw).absolute()
+
+
 def _next_wait(policy: _Policy, previous: Wait | None, now: datetime) -> float:
     if (
         policy.kind == "back_off"
@@ -237,14 +252,15 @@ class NotificationPolicies:
 
         Args:
             mapping: For each key, ``{"kind": ...}`` and that kind's settings.
-            path: The SQLite file. It is created on first write; its folder must exist.
+            path: The SQLite file, used for nothing else. It is created on first write;
+                its folder must exist. A relative path is fixed at this call.
             longest_pause_minutes: The longest pause, unless a policy sets its own.
 
         Returns:
             NotificationPolicies: The policies over that record.
 
         Raises:
-            PolicyConfigError: A key or setting is not valid. The message names it.
+            PolicyConfigError: A key, a setting or the path is not valid.
         """
         if not isinstance(mapping, Mapping):
             raise PolicyConfigError("notification policies must be a mapping")
@@ -256,7 +272,7 @@ class NotificationPolicies:
                     f"notification policy {_shown(key)}: a key must be a non-empty string"
                 )
             policies[key] = _policy(key, entry, longest_pause)
-        return cls(policies, Store(Path(path)))
+        return cls(policies, Store(_record_path(path)))
 
     def _find(self, key: str | None) -> _Policy | None:
         """The exact policy, else that of the longest matching ``*`` pattern."""
@@ -285,10 +301,12 @@ class NotificationPolicies:
         if self._limited(key) is None:
             return _SEND
         try:
-            wait, pause = self._store.read(key)
+            wait, pause, problems = self._store.read(key)
         except STORE_ERRORS as error:
             _report("read the record", key, error)
             return _SEND
+        for error in problems:
+            _report("read part of the record", key, error)
         return _hold(wait, pause, now)
 
     def sent(self, key: str | None, now: datetime) -> None:
@@ -367,18 +385,21 @@ class NotificationPolicies:
     def status(self, now: datetime) -> tuple[NotificationStatus, ...]:
         """Every known key, sorted: those recorded and those configured by exact name.
 
-        Keys are shown with named secrets hidden.
+        Keys are shown with named secrets hidden. A stored row that cannot be read is
+        left out and logged.
 
         Raises:
             PolicyStoreError: The record could not be read.
         """
         now = _utc(now)
         try:
-            waits, pauses = self._store.read_all()
+            waits, pauses, problems = self._store.read_all()
         except STORE_ERRORS as error:
             raise PolicyStoreError(
                 f"the notification record could not be read ({type(error).__name__})"
             ) from error
+        for key, error in problems:
+            _report("read a stored row", str(key), error)
         exact = {key for key in self._policies if "*" not in key}
         listed = []
         for key in sorted(exact | waits.keys() | pauses.keys()):

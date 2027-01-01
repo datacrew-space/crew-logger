@@ -1,8 +1,10 @@
 """Repeat policies: ``always``, ``limit`` and ``back_off``, pauses, and the SQLite record."""
 
 import dataclasses
+import os
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -20,6 +22,7 @@ from crew_logger import (
     PolicyConfigError,
     PolicyStoreError,
     create_file_config,
+    notification_store,
 )
 from crew_logger.client.exceptions import LoggingError
 
@@ -64,6 +67,11 @@ def log_text(tmp_path, monkeypatch):
         crew_logger.logger, "_global_logger", CrewLogger(config, "policies-test")
     )
     return lambda: log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+
+
+def run_sql(path, statement):
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(statement)
 
 
 def wait_after_send(policies, key, now):
@@ -482,16 +490,187 @@ def test_a_corrupt_wait_sends_and_is_overwritten(
     assert wait_after_send(policies, "disk.full", NOW) == minutes(15)
 
 
-def test_a_corrupt_pause_sends_and_resume_clears_it(policies, path):
+def test_a_corrupt_pause_sends_and_resume_clears_it(policies, path, log_text):
     policies.pause("disk.full", NOW + minutes(60), "sam", "x", NOW)
-    with sqlite3.connect(path) as db:
-        db.execute("UPDATE pauses SET until = 'soon'")
-    db.close()
+    run_sql(path, "UPDATE pauses SET until = 'soon'")
     assert policies.decide("disk.full", NOW).send
-    with pytest.raises(PolicyStoreError):
-        policies.status(NOW)
+    (entry,) = [e for e in policies.status(NOW) if e.key == "disk.full"]
+    assert entry.pause is None
+    assert "disk.full" in log_text()
     policies.resume("disk.full", "sam", NOW)
     assert policies.status(NOW)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "UPDATE waits SET minutes = -5",
+        "UPDATE waits SET sent_at = CAST(x'ff' AS TEXT)",
+        "UPDATE waits SET sent_at = '9999-12-31T23:59:00-05:00'",
+    ],
+)
+def test_a_corrupt_wait_does_not_hide_a_pause(policies, path, log_text, damage):
+    policies.sent("disk.full", NOW)
+    run_sql(path, damage)
+    policies.pause("disk.full", NOW + minutes(60), "sam", "x", NOW)
+    decision = policies.decide("disk.full", NOW)
+    assert (decision.reason, decision.until) == ("paused", NOW + minutes(60))
+    assert "disk.full" in log_text()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "UPDATE pauses SET until = 'soon'",
+        "UPDATE pauses SET reason = CAST(x'ff' AS TEXT)",
+    ],
+)
+def test_a_corrupt_pause_does_not_break_a_wait(policies, path, log_text, damage):
+    policies.sent("disk.full", NOW)
+    policies.pause("disk.full", NOW + minutes(60), "sam", "x", NOW)
+    run_sql(path, damage)
+    decision = policies.decide("disk.full", NOW)
+    assert (decision.reason, decision.until) == ("waiting", NOW + minutes(15))
+    assert "disk.full" in log_text()
+
+
+def test_one_corrupt_row_does_not_fail_status_for_the_others(policies, path, log_text):
+    policies.sent("disk.full", NOW)
+    policies.sent("door.good", NOW)
+    policies.pause("door.bad", NOW + minutes(60), "sam", "x", NOW)
+    run_sql(path, "UPDATE pauses SET until = 'soon'")
+    run_sql(
+        path,
+        "INSERT INTO waits (key, sent_at, seen_at, minutes)"
+        " VALUES (x'00', 'x', 'x', 5)",
+    )
+    listed = {entry.key: entry for entry in policies.status(NOW)}
+    assert sorted(listed) == ["disk.full", "door.good", "smoke"]
+    assert listed["door.good"].next_allowed == NOW + minutes(15)
+    assert "door.bad" in log_text()
+
+
+def schema_of(path):
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+
+
+def test_the_record_carries_a_schema_version(policies, path):
+    policies.sent("disk.full", NOW)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+
+
+OLD_WAITS = "CREATE TABLE waits (key TEXT PRIMARY KEY, sent_at TEXT)"
+
+
+@pytest.mark.parametrize(
+    "statements",
+    [
+        [OLD_WAITS],
+        [OLD_WAITS, "PRAGMA user_version = 1"],
+        ["PRAGMA user_version = 7"],
+        ["CREATE TABLE someone_elses (x)"],
+    ],
+)
+def test_a_record_of_another_shape_is_never_written(
+    policies, path, log_text, statements
+):
+    for statement in statements:
+        run_sql(path, statement)
+    before = schema_of(path)
+    with pytest.raises(PolicyStoreError):
+        policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+    with pytest.raises(PolicyStoreError):
+        policies.resume("disk.full", "sam", NOW)
+    with pytest.raises(PolicyStoreError):
+        policies.status(NOW)
+    assert policies.decide("disk.full", NOW).send
+    policies.sent("disk.full", NOW)
+    policies.held("disk.full", NOW)
+    assert schema_of(path) == before
+    assert log_text().count("SchemaError") == 3
+
+
+def test_a_newer_version_of_a_good_record_is_refused(policies, path):
+    policies.sent("disk.full", NOW)
+    run_sql(path, "PRAGMA user_version = 2")
+    with pytest.raises(PolicyStoreError):
+        policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+    assert policies.decide("disk.full", NOW).send
+
+
+def test_a_pause_that_cannot_be_read_back_is_not_saved(policies, path):
+    policies.sent("disk.full", NOW)
+    run_sql(
+        path,
+        "CREATE TRIGGER spoil AFTER INSERT ON pauses"
+        " BEGIN UPDATE pauses SET until = 'soon'; END",
+    )
+    with pytest.raises(PolicyStoreError):
+        policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM pauses").fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [":memory:", "./:memory:", "file::memory:", "file:x?mode=memory", "", "a\0b"],
+)
+def test_a_path_that_is_not_a_file_is_refused(bad):
+    with pytest.raises(PolicyConfigError, match="path"):
+        build(bad)
+
+
+def test_a_change_of_directory_keeps_the_same_record(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    policies = build("notifications.db")
+    policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    assert policies.decide("disk.full", NOW).reason == "paused"
+
+
+def test_a_missing_folder_is_not_an_empty_record(tmp_path, log_text):
+    policies = build(tmp_path / "nowhere" / "notifications.db")
+    assert policies.decide("disk.full", NOW).send
+    assert "FileNotFoundError" in log_text()
+    with pytest.raises(PolicyStoreError):
+        policies.status(NOW)
+
+
+def test_a_locked_record_sends_and_refuses_to_pause(
+    policies, path, log_text, monkeypatch
+):
+    policies.sent("disk.full", NOW)
+    monkeypatch.setattr(notification_store, "BUSY_TIMEOUT_SECONDS", 0.05)
+    with closing(sqlite3.connect(path, isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        assert policies.decide("disk.full", NOW).send
+        policies.sent("disk.full", NOW)
+        policies.held("disk.full", NOW)
+        with pytest.raises(PolicyStoreError):
+            policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+        with pytest.raises(PolicyStoreError):
+            policies.resume("disk.full", "sam", NOW)
+        with pytest.raises(PolicyStoreError):
+            policies.status(NOW)
+    assert log_text().count("OperationalError") == 3
+
+
+def test_a_read_only_record_still_holds_but_cannot_change(policies, path, log_text):
+    policies.sent("disk.full", NOW)
+    path.chmod(0o444)
+    try:
+        if os.access(path, os.W_OK):
+            pytest.skip("this user can write to read-only files")
+        assert policies.decide("disk.full", NOW).reason == "waiting"
+        policies.sent("disk.full", NOW)
+        with pytest.raises(PolicyStoreError):
+            policies.pause("disk.full", NOW + minutes(5), "sam", "x", NOW)
+        assert "OperationalError" in log_text()
+    finally:
+        path.chmod(0o666)
 
 
 def test_text_sqlite_cannot_encode_fails_open(policies):
