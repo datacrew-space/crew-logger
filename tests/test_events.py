@@ -1,6 +1,7 @@
 """Event, Log, Notification and NotificationLog: the classes and how they are emitted."""
 
 import asyncio
+import contextlib
 import dataclasses
 import datetime as dt
 import functools
@@ -38,6 +39,8 @@ from crew_logger.client.models import LogEntry
 from crew_logger.configs.multi_handler import HandlerConfig
 from crew_logger.handlers.base import LogHandler
 from crew_logger.handlers.cloud.datadog import DatadogHandler
+from crew_logger.handlers.cloud.langsmith import LangSmithHandler
+from crew_logger.handlers.http import HttpLogHandler
 
 CANARY = "canary-value-7c1d"
 
@@ -540,3 +543,81 @@ async def test_id_and_event_kwargs_still_go_to_extra(tmp_path: Any) -> None:
     assert doc["extra"] == {"id": "1", "event": "signup"}
     assert doc["id"] != "1"
     assert "event" not in doc
+
+
+# --- record shape and the network handlers -----------------------------------
+
+
+def test_an_ordinary_record_is_unchanged_apart_from_id(tmp_path: Any) -> None:
+    logger = make_logger(tmp_path)
+    logger.info_sync(
+        "paid", user="u-1", action="charge", duration_ms=5, extra={"order": "o-1"}
+    )
+    asyncio.run(logger.close())
+
+    (doc,) = file_docs(tmp_path)
+    del doc["id"], doc["timestamp"], doc["correlation"]
+    session = doc["multi_tenant"].pop("session_id")
+    assert doc.pop("session_id", None) == session
+    assert doc == {
+        "level": "INFO",
+        "app_name": "crew_logger.shop",
+        "message": "paid",
+        "method": "COMMENT",
+        "status": "info",
+        "duration_ms": 5,
+        "action": "charge",
+        "user": "u-1",
+        "multi_tenant": {
+            "user_id": "u-1",
+            "tenant_id": None,
+            "organization_id": None,
+        },
+        "extra": {"order": "o-1"},
+    }
+
+
+def test_the_http_payload_carries_the_emitted_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: List[dict] = []
+
+    def urlopen(request: Any, **_kwargs: Any) -> Any:
+        sent.extend(json.loads(request.data)["entries"])
+        return contextlib.nullcontext(types.SimpleNamespace(status=202))
+
+    monkeypatch.setattr("crew_logger.handlers.http.urlopen", urlopen)
+    config = HttpLogConfig(
+        endpoint_url="https://logs.example.com", api_key="k", accept_events=True
+    )
+    logger = CrewLogger(ConsoleLogConfig(), "shop")
+    logger.handlers = [HttpLogHandler(config)]
+    emitted = logger.emit_sync(event())
+
+    (doc,) = sent
+    assert doc["id"] == doc["event"]["id"] == emitted.id
+
+
+def test_the_langsmith_payload_carries_the_emitted_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: List[dict] = []
+
+    class Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def create_run(self, **payload: Any) -> None:
+            sent.append(payload)
+
+    monkeypatch.setitem(sys.modules, "langsmith", types.SimpleNamespace(Client=Client))
+    monkeypatch.setenv("LANGCHAIN_PROJECT", "p")
+    logger = CrewLogger(ConsoleLogConfig(), "shop")
+    logger.handlers = [
+        LangSmithHandler(LangSmithLogConfig(api_key="k", accept_events=True))
+    ]
+    emitted = logger.emit_sync(event())
+
+    (payload,) = sent
+    record = payload["metadata"]["log_entry"]
+    assert record["id"] == record["event"]["id"] == emitted.id
