@@ -331,6 +331,25 @@ config = ConsoleLogConfig(
 )
 ```
 
+### Events
+
+`accept_events` says whether a handler is sent [Events](./usage.md#events-and-notifications).
+
+| Config | Default |
+|--------|---------|
+| `ConsoleLogConfig` (console and file) | `True` |
+| Datadog, LangSmith, HTTP and other configs | `False` |
+
+With `False`, a `Log` or `NotificationLog` still arrives as an ordinary line, filtered by level, with the same
+`id` but without the `event` data or its `attributes`. An `Event` or `Notification` with no level is not sent
+to that handler at all. Turn it on to send both:
+
+```python
+config = DatadogLogConfig(api_key="your-api-key", accept_events=True)
+```
+
+A config you write yourself defaults to `False`.
+
 ### Correlation Tracking
 
 ```python
