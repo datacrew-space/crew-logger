@@ -79,9 +79,11 @@ repos:
         files: '\.md$'
         exclude: '^CHANGELOG\.md$'
         args: [--bare-refs]
+      # Imports the package, so it needs the package's dependencies: docs-python-imports-in-env below runs it.
       - id: docs-python-imports
         files: '\.md$'
         args: [--package, crew_logger, --path, src]
+        stages: [manual]
   # Conventional Commits for every commit message (runs at the commit-msg stage). The types are the
   # default of the shared pr-title.yml check, so a commit and a PR title accept the same set.
   - repo: https://github.com/compilerla/conventional-pre-commit
@@ -97,6 +99,13 @@ repos:
       - id: gitleaks
   - repo: local
     hooks:
+      # The hook above with the project's environment active. CI starts pre-commit from an isolated one.
+      - id: docs-python-imports-in-env
+        name: docs-python-imports (in the project's environment)
+        entry: uv run --frozen --no-dev --with pre-commit pre-commit run docs-python-imports --hook-stage manual --all-files
+        language: system
+        files: '(\.md|^src/.*\.py)$'
+        pass_filenames: false
       - id: block-env-files
         name: Block .env files
         language: fail

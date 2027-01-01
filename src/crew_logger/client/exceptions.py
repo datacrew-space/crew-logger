@@ -13,3 +13,11 @@ class LogConfigError(LoggingError):
 
 class LogWriteError(LoggingError):
     """Exception for log write errors"""
+
+
+class LogEventError(LoggingError):
+    """Something that is not an Event was emitted"""
+
+
+class LogTraceURLError(LogConfigError):
+    """The ``trace_url`` setting is not a usable link template"""

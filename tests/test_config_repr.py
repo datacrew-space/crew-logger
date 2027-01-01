@@ -25,3 +25,10 @@ CANARY = "canary-credential-value-0123456789"
 def test_credentials_are_absent_from_repr(config):
     assert CANARY not in repr(config)
     assert CANARY not in str(config)
+
+
+def test_the_trace_url_template_is_absent_from_repr():
+    config = DatadogLogConfig(
+        api_key="k", trace_url=f"https://example.com/?api_key={CANARY}"
+    )
+    assert CANARY not in repr(config)

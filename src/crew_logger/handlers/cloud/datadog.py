@@ -110,6 +110,7 @@ class DatadogHandler(CloudHandler):
 
             def build(entry: LogEntry) -> Dict[str, Any]:
                 log_data: Dict[str, Any] = {
+                    "id": entry.id,
                     "message": entry.message,
                     "ddsource": "crew_logger",
                     "service": self.cloud_config.get("service", "crew_logger"),
@@ -170,6 +171,9 @@ class DatadogHandler(CloudHandler):
                         ),
                         "response_size": entry.http_details.response_size,
                     }
+
+                if entry.event is not None:
+                    log_data["event"] = self._safe_serialize(snapshot.get("event"))
 
                 if entry.extra:
                     log_data["extra"] = self._safe_serialize(snapshot.get("extra"))

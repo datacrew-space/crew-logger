@@ -5,6 +5,7 @@ A comprehensive guide to using the crew-logger library for structured logging wi
 ## Table of Contents
 
 - [Basic Logging](#basic-logging)
+- [Events and Notifications](#events-and-notifications)
 - [Configuration](#configuration)
 - [Using Decorators](#using-decorators)
 - [Correlation and Tracing](#correlation-and-tracing)
@@ -95,6 +96,99 @@ await logger.info(
     duration_ms=250
 )
 ```
+
+## Events and Notifications
+
+An Event records that something happened. A Log is an Event with a level and a message, and a Notification
+is an Event someone should be told about. `NotificationLog` is both.
+
+| Class | Adds |
+|-------|------|
+| `Event` | `id`, `type`, `subject`, `occurred_at`, `status`, `attributes`, `dedupe_key`, `origin`, `app`, `host`, `organization`, `trace_id`, `trace_url`, `session_id` |
+| `Log(Event)` | `level`, `message` |
+| `Notification(Event)` | `tier` (`progress`, `milestone` or `attention`), `attention_key`, `resolves` |
+| `NotificationLog(Log, Notification)` | both |
+
+Subclass to fix what is always the same, next to the code that emits it:
+
+```python
+from crew_logger import EventSubject, LogLevel, NotificationLog, Tier
+
+
+class JobFailed(NotificationLog):
+    type: str = "my-app.job.failed"
+    tier: Tier = "attention"
+    level: LogLevel = LogLevel.ERROR
+
+
+emitted = await logger.emit(
+    JobFailed(
+        subject=EventSubject(kind="job", id="j-42"),
+        message="nightly import failed",
+        status="failed",
+        attributes={"rows": 120},
+    )
+)
+emitted.id  # the id every handler wrote
+```
+
+Sync code calls `logger.emit_sync(event)`. Both write with the same guarantees as `log` and `log_sync`
+(see [When is a line written?](#when-is-a-line-written)), and a handler that fails is reported on stderr,
+not raised. Anything that is not an `Event` raises `LogEventError`.
+
+- `type` is dotted lower-case with at least two segments, at most 120 characters.
+- `id` is assigned when the object is built. `dedupe_key` is the `id` unless you give one.
+- `occurred_at` must carry a timezone. It defaults to now, in UTC.
+- `host` defaults to this machine's hostname and `organization` to `OPERATOR_ORGANIZATION`.
+- `emit` returns a copy with `app`, `trace_id` and `session_id` filled from the logger and its
+  correlation where you left them unset. The `id` does not change.
+- `subject.kind` and `subject.id` must not be empty.
+- Events are frozen and refuse unknown fields. Put facts in `attributes`: a field your subclass adds is not
+  serialised.
+
+### Finding the process that sent a Notification
+
+Every emitted `Notification` (and `NotificationLog`) has a `trace_id`: the one you set, else the
+correlation's, else a new one, also with `correlation_enabled=False`. A plain `Event` or `Log` gets only the
+correlation's.
+
+`trace_url` is a link to where that process can be seen. Set it on the object, or give the logger a template
+([`trace_url`](./configuration.md#trace-links)) that fills it in on each Notification that has none. It must
+be an absolute http or https URL of at most 2000 characters, with no user or password in it and no spaces.
+`to_dict()` writes it beside `trace_id`, with credential-like query values hidden, and leaves the key out
+when there is no link. A Notification is written whether or not it has one.
+
+### What is written
+
+Every entry, Event or not, has an `id` in `to_dict()`. An emitted Event also has an `event` key, the same
+data `event.to_dict()` returns. The optional parts are nested, and an absent part is an absent key:
+
+```json
+{
+  "id": "<event-id>",
+  "level": "ERROR",
+  "message": "nightly import failed",
+  "status": "failed",
+  "event": {
+    "id": "<event-id>",
+    "type": "my-app.job.failed",
+    "subject": {"kind": "job", "id": "j-42"},
+    "attributes": {"rows": 120},
+    "log": {"level": "error", "message": "nightly import failed"},
+    "notification": {"tier": "attention", "attention_key": null, "resolves": null}
+  }
+}
+```
+
+(Shortened.) A receiver should decide what it has by which parts are present, never by a class name.
+
+An `Event` or `Notification` with no log part has no level. It is written as `INFO`, with its type and
+subject as the message, and handler levels do not filter it out. The plain text line of an emitted Event
+ends in `| id=...`.
+
+Which handlers see the Event itself depends on [`accept_events`](./configuration.md#events): console and
+file do, network handlers do not unless you turn it on. The whole serialised Event, every field and part, is
+redacted like everything else; a secret in free text is not found.
 
 ## Configuration
 

@@ -331,6 +331,49 @@ config = ConsoleLogConfig(
 )
 ```
 
+### Events
+
+`accept_events` says whether a handler is sent [Events](./usage.md#events-and-notifications).
+
+| Config | Default |
+|--------|---------|
+| `ConsoleLogConfig` (console and file) | `True` |
+| Datadog, LangSmith, HTTP and other configs | `False` |
+
+With `False`, a `Log` or `NotificationLog` still arrives as an ordinary line, filtered by level, with the same
+`id` but without the `event` data or its `attributes`. An `Event` or `Notification` with no level is not sent
+to that handler at all. Turn it on to send both:
+
+```python
+config = DatadogLogConfig(api_key="your-api-key", accept_events=True)
+```
+
+A class you derive from `LogConfig` defaults to `False`; one derived from `ConsoleLogConfig` inherits `True`.
+
+With `accept_events=False` and `correlation_enabled=False`, that ordinary line has neither the trace id nor
+the trace link, even for a `NotificationLog`.
+
+### Trace Links
+
+`trace_url` is a template for the link from a
+[Notification](./usage.md#finding-the-process-that-sent-a-notification) back to the process that sent it:
+
+```python
+config = ConsoleLogConfig(trace_url="https://traces.example.com/t/{trace_id}")
+```
+
+`{trace_id}` is replaced by the Notification's trace id, URL-quoted. It is the only placeholder allowed and
+it is optional, so a plain link such as one to your source code works. The template must be an absolute http
+or https URL with no user or password in it, at most 2000 characters, and `{trace_id}` cannot be in the host
+or the port. Anything else raises `LogTraceURLError` (a `LogConfigError`) when the config is built, and again
+when the logger is created, which covers a config subclass whose `__post_init__` skips `super()`. There is no default
+and no environment variable. If a filled-in link would not meet these rules (a very long trace id), the
+Notification is written without one.
+
+The logger reads the setting from the config you give it. With several handlers, set it on the outer one
+(`build_config(console, file, trace_url=...)` or `MultiHandlerLogConfig(trace_url=...)`); on a handler's
+own config inside it, it has no effect.
+
 ### Correlation Tracking
 
 ```python
