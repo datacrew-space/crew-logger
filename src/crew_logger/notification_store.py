@@ -267,6 +267,13 @@ class Store:
             if row is None or _pause(*row) != pause:
                 raise CorruptRecordError("the pause did not read back")
 
+    def delete_wait(self, key: str) -> None:
+        """Forget the wait of ``key``, readable or not, and leave its pause."""
+        if self._missing():
+            return
+        with self._writing() as db:
+            db.execute("DELETE FROM waits WHERE key = ?", (key,))
+
     def delete_paused(self, key: str) -> bool:
         """Forget ``key`` if it has a pause row, readable or not; False when it has none."""
         if self._missing():

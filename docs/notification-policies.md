@@ -72,6 +72,7 @@ Numbers may be at most ten years in minutes, and `longest_minutes` may not be be
 | `decide(key, now)` | Answers only: send, or held with `until` and `reason` (`waiting` or `paused`; the later end wins) |
 | `sent(key, now)` | Starts the wait |
 | `held(key, now)` | Notes that the condition is still there |
+| `ended(key, now)` | Says that the condition is over: clears the wait and leaves a pause, so the next one sends unless paused |
 | `pause(key, until, by, reason, now)` | Holds the key; replaces an earlier pause; returns the real end |
 | `resume(key, by, now)` | Ends the pause and clears the wait, so the next one sends |
 | `status(now)` | Each recorded key and each exactly configured key: kind, last sent, next allowed, pause |
@@ -88,6 +89,11 @@ For `back_off`, each send is followed by twice the previous wait, up to `longest
 `first_minutes` once the condition has been absent, meaning neither `sent` nor `held`, for
 `forget_after_minutes`. This also applies when the condition comes back while the key is still held by a
 wait or a pause: the current hold runs its course, and the send after it starts over.
+
+Call `ended` when your app knows that the condition is over, such as a job that succeeded after failing. The
+next notification then sends, and its wait is `first_minutes` again, without waiting for
+`forget_after_minutes`. It clears the wait of a `limit` key too. A pause that a person set stays; `resume`
+is what ends it.
 
 Call `held` every time `decide` answers hold, as in the example. Without it a long wait looks like an
 absence: when `forget_after_minutes` is no longer than the waits, the back-off never grows.
@@ -121,7 +127,8 @@ transaction. A call that finds the record locked by another writer gives up afte
 async code run the calls with `asyncio.to_thread`.
 
 When the record cannot be read or written, the notification is sent: `decide` answers send, and `sent` and
-`held` log a warning through the crew-logger global logger and return. `pause`, `resume` and `status` raise
+`held` log a warning through the crew-logger global logger and return. `ended` does the same, and the wait
+then stays. `pause`, `resume` and `status` raise
 `PolicyStoreError` instead, so a caller is never told that a pause holds when it does not. This includes a
 missing folder, and a file that is not a record of this version.
 
