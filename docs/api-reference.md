@@ -26,6 +26,7 @@ Complete API documentation for the crew-logger library.
 - [Utility Functions](#utility-functions)
 - [LLM call logging](#llm-call-logging)
 - [Notification repeat policies](#notification-repeat-policies)
+- [Delivery](#delivery)
 
 ---
 
@@ -902,3 +903,9 @@ Behaviour and examples: [notification-policies.md](./notification-policies.md). 
 - [Usage Guide](./usage.md) - Comprehensive usage examples
 - [Examples](../examples/) - Working example scripts
 - [Getting Started](./getting-started.md) - Imports and a first logger
+
+## Delivery
+
+`Delivery(event_url=..., is_recorded=...).deliver(notification, destination)` sends a recorded Notification.
+`Destination`, `Message`, `DeliveryError`, `DeliveryConfigError`, `NotRecordedError` and `NotANotificationError`
+are exported from `crew_logger`. See [delivery.md](delivery.md).

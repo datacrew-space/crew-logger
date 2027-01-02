@@ -1,7 +1,7 @@
 # Notification repeat policies
 
 How often a notification may repeat is configuration. Pick a policy kind for each key, ask before sending,
-and write no repeat logic in the app.
+and write no repeat logic in the app. Send through [Delivery](delivery.md).
 
 | Kind | Does | Settings (minutes) |
 |------|------|----------|
@@ -14,7 +14,13 @@ and write no repeat logic in the app.
 ```python
 from datetime import UTC, datetime, timedelta
 
-from crew_logger import NotificationPolicies
+from crew_logger import (
+    Delivery,
+    EventSubject,
+    Message,
+    Notification,
+    NotificationPolicies,
+)
 
 policies = NotificationPolicies.from_mapping(
     {
@@ -31,14 +37,29 @@ policies = NotificationPolicies.from_mapping(
 )
 
 
-def deliver(key: str) -> None:
-    print(f"notify: {key}")  # your delivery; let it raise when it fails
+class Console:
+    def send(self, message: Message) -> None:
+        print(message.text())  # your delivery; raise DeliveryError when it fails
+
+
+recorded: set[str] = set()  # stands in for your store of Events
+delivery = Delivery(
+    event_url="https://app.example.com/events/{event_id}",
+    is_recorded=recorded.__contains__,
+)
 
 
 def notify(key: str) -> None:
+    note = Notification(
+        type="my-app.door.left-open",
+        subject=EventSubject(kind="door", id="back"),
+        tier="attention",
+        attention_key=key,
+    )
+    recorded.add(note.id)  # record every Event, sent or held
     now = datetime.now(UTC)
     if policies.decide(key, now).send:
-        deliver(key)
+        delivery.deliver(note, Console())
         policies.sent(key, now)  # only after delivery worked, so a failed send starts no wait
     else:
         policies.held(key, now)  # still there, so the back-off keeps growing

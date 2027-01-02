@@ -15,6 +15,7 @@ docs, in tests or in commit messages that you would not publish.
   The AWS, GCP and Azure handlers raise `NotImplementedError` when constructed.
 - `events.py`: the `Event`, `Log`, `Notification` and `NotificationLog` classes sent with `CrewLogger.emit`.
 - `trace_links.py`: the check and fill for `trace_url` links and templates.
+- `delivery.py`: `Delivery`, the one path a Notification is sent through, `Message` and the `Destination` protocol.
 - `decorators.py`: `@log_call`. It writes one record when the call finishes.
 - `redaction.py`: name-based redaction, standard library only. `safe.py`: `safe_log_config`.
 - `notification_policies.py`: repeat policies for notifications (`always`, `limit`, `back_off`, pauses);
