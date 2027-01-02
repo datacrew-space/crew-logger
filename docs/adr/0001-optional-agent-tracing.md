@@ -1,6 +1,6 @@
 # ADR 0001: Optional agent tracing
 
-- **Status:** Proposed. No code is written until this is accepted.
+- **Status:** Proposed. A prototype exists and was reviewed; see the addendum. Nothing is released.
 - **Date:** 2027-01-01
 
 ## Context
@@ -105,6 +105,69 @@ leaks this way. If something does, this ADR is revised before anything is releas
    export, and a log line's id opens its trace.
 
 If step 3 fails, choose option A: keep the applications' own code and write down the shared privacy rule.
+
+## Addendum (2027-01-01): what the prototype showed
+
+The prototype is on the branch `feat/tracing-prototype`. It was tried in one existing LangGraph application
+that already sends traces to Langfuse, then reviewed by an independent agent. Traces were captured by a local
+stand-in for Langfuse. Nothing was sent to a real one, so how the traces look there is not checked.
+
+**Verdict: adopt, with the changes below.**
+
+### The open question is answered
+
+Langfuse's client can share crew-logger's OpenTelemetry provider with its own exporter switched off. Its
+callbacks then only create spans, and crew-logger is the one that sends them. One rule covers every span, and
+Langfuse's masking hook is not needed.
+
+Two routes went past the rule, and both are closed:
+
+- Langfuse uploads pictures and files found in a prompt through a separate API while the span is being
+  written. That is switched off unless content is captured.
+- Langfuse keeps the first client made for a key. One made before tracing was configured went on sending
+  prompts. `configure_tracing` now opens the client itself and refuses to start if one already exists.
+
+### Changes to the decision
+
+- **One setup call.** `configure_tracing(TracingConfig.from_environ())` is the whole set-up, Langfuse included.
+- **A run owns one trace.** It starts a new tree even inside a web request, because the request's own span is
+  not exported and the run would point at a parent nobody can open.
+- **Trace ids are 32 hex characters everywhere.** In 2.x they were UUIDs with dashes. This is a breaking change
+  for 3.0.0.
+- **A failed run leaves its trace id set**, so the log line and the notification about the failure name its
+  trace. The next run or request replaces it. The session id is always put back, because a worker's next job
+  may belong to another customer.
+- **An allowed attribute holds a number or one short identifier.** A list of words is a sentence, and a path or
+  a key looks like an identifier, so those are withheld.
+
+### Known limits
+
+- Step names, library names and the session id are sent as written. An application must not build them from
+  user data, and the session id must not be an email address.
+- In async LangGraph code a log line names the right trace, but the run's own step and not the node's.
+- Work given to a thread pool with `submit` or `run_in_executor` loses the run. `asyncio.to_thread` keeps it.
+- A run inside an async generator that is abandoned half-way stays active in the code that abandoned it.
+- Scores and their comments go to Langfuse through another API and are not checked. Treat them as content.
+- On an OpenTelemetry set-up the application owns, its own exporter sees a parent for each run that does not
+  exist, and its sampling rule does not apply to runs.
+- Finding an existing Langfuse client relies on a private part of Langfuse's package, so a new major version of
+  Langfuse can stop an application from starting. The extra needs a tested version range.
+- A flush can wait more than 20 seconds when the trace service is down.
+- A trace id sent by a browser is accepted, so a client can merge its own requests into one trace.
+
+### What one system for logs, notifications and traces still needs
+
+Before release:
+
+1. Decide whether log lines and notifications withhold error text the way traces do. Today a trace carries only
+   the error's type while the log line about the same failure carries its text.
+2. Fix the thread pool and abandoned generator limits above.
+3. Write down the names for runs and steps, and what a session id is, so every application uses the same ones.
+4. An example for applications that do not use LangGraph.
+
+Later, when an application needs it: cost, sampling, checked scores, and the TypeScript package.
+
+Not planned: dashboards, prompt management, a tracer of our own, and an adapter for each vendor.
 
 ## Sources
 
