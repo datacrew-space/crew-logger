@@ -6,7 +6,6 @@ from .cloud import (
     AzureLogAnalyticsConfig,
     DatadogLogConfig,
     GCPLoggingConfig,
-    LangSmithLogConfig,
     LogCloudConfig,
 )
 from .console import ConsoleLogConfig
@@ -16,11 +15,8 @@ from .factory import (
     create_console_datadog_config,
     create_console_file_config,
     create_console_file_datadog_config,
-    create_console_file_langsmith_config,
-    create_console_langsmith_config,
     create_file_config,
     create_file_datadog_config,
-    create_langsmith_config,
 )
 from .multi_handler import HandlerConfig, MultiHandlerLogConfig
 
@@ -31,7 +27,6 @@ __all__ = [
     "DatadogLogConfig",
     "GCPLoggingConfig",
     "HandlerConfig",
-    "LangSmithLogConfig",
     # Cloud configs
     "LogCloudConfig",
     # Base config
@@ -44,9 +39,6 @@ __all__ = [
     "create_console_datadog_config",
     "create_console_file_config",
     "create_console_file_datadog_config",
-    "create_console_file_langsmith_config",
-    "create_console_langsmith_config",
     "create_file_config",
     "create_file_datadog_config",
-    "create_langsmith_config",
 ]

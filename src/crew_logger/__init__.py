@@ -46,9 +46,13 @@ from .client import (
     correlation_manager,
 )
 from .client.exceptions import (
+    DeliveryConfigError,
+    DeliveryError,
     NaiveDatetimeError,
+    NotANotificationError,
     NotificationPolicyError,
     NotPausableError,
+    NotRecordedError,
     PauseEndError,
     PolicyConfigError,
     PolicyStoreError,
@@ -60,7 +64,6 @@ from .configs import (
     ConsoleLogConfig,
     DatadogLogConfig,
     GCPLoggingConfig,
-    LangSmithLogConfig,
     LogConfig,
     MultiHandlerLogConfig,
     build_config,
@@ -68,13 +71,11 @@ from .configs import (
     create_console_datadog_config,
     create_console_file_config,
     create_console_file_datadog_config,
-    create_console_file_langsmith_config,
-    create_console_langsmith_config,
     create_file_config,
     create_file_datadog_config,
-    create_langsmith_config,
 )
 from .decorators import LogDecoratorConfig, log_call, log_function_call
+from .delivery import Delivery, Destination, Message
 from .events import (
     OPERATOR_ORGANIZATION,
     Event,
@@ -109,6 +110,11 @@ __all__ = [
     # Main logger
     "CrewLogger",
     "DatadogLogConfig",
+    # Delivery
+    "Delivery",
+    "DeliveryConfigError",
+    "DeliveryError",
+    "Destination",
     # Events
     "Event",
     "EventOrigin",
@@ -119,7 +125,6 @@ __all__ = [
     "HttpLogConfig",
     "HttpLogHandler",
     "LLMCall",
-    "LangSmithLogConfig",
     "Log",
     # Configurations
     "LogConfig",
@@ -130,10 +135,13 @@ __all__ = [
     # Core types
     "LogLevel",
     "LogTraceURLError",
+    "Message",
     "MultiHandlerLogConfig",
     "MultiTenant",
     "NaiveDatetimeError",
+    "NotANotificationError",
     "NotPausableError",
+    "NotRecordedError",
     "Notification",
     # Notification repeat policies
     "NotificationDecision",
@@ -154,11 +162,8 @@ __all__ = [
     "create_console_datadog_config",
     "create_console_file_config",
     "create_console_file_datadog_config",
-    "create_console_file_langsmith_config",
-    "create_console_langsmith_config",
     "create_file_config",
     "create_file_datadog_config",
-    "create_langsmith_config",
     "extract_entity_from_args",
     "get_logger",
     # Decorators and utilities

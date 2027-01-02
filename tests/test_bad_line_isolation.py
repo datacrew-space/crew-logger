@@ -14,9 +14,7 @@ import pytest
 
 from crew_logger import ConsoleLogConfig, CrewLogger, LogLevel
 from crew_logger.client.models import LogEntry
-from crew_logger.handlers.base import LogHandler
 from crew_logger.handlers.cloud.datadog import DatadogHandler
-from crew_logger.handlers.cloud.langsmith import LangSmithHandler
 from crew_logger.handlers.http import HttpLogConfig, HttpLogHandler
 
 SURROGATE = "bad\ud800line"
@@ -172,24 +170,4 @@ def test_datadog_handler_sends_the_good_entries_of_a_batch(monkeypatch, capsys):
     handler = DatadogHandler(DatadogLogConfig(api_key="k"))  # pragma: allowlist secret
     assert handler.write_blocking(_unserialisable(_plain_logger())) is True
     assert len(sent["body"]) == 2
-    assert "skipped 1 entry" in capsys.readouterr().err
-
-
-def test_langsmith_handler_sends_the_good_entries_of_a_batch(monkeypatch, capsys):
-    from crew_logger.configs.cloud import LangSmithLogConfig
-
-    handler = LangSmithHandler.__new__(LangSmithHandler)
-    LogHandler.__init__(
-        handler, LangSmithLogConfig(api_key="k")
-    )  # pragma: allowlist secret
-    import itertools
-
-    handler._order_counter = itertools.count()
-    handler.project_name = "p"
-    handler.tags = []
-    handler.run_type = "tool"
-    sent: List[Dict[str, Any]] = []
-    monkeypatch.setattr(handler, "_send_with_retry", sent.append)
-    assert handler.write_blocking(_unserialisable(_plain_logger())) is True
-    assert len(sent) == 2
     assert "skipped 1 entry" in capsys.readouterr().err

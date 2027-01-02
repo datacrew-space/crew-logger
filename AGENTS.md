@@ -11,10 +11,11 @@ docs, in tests or in commit messages that you would not publish.
   that fails to build is skipped with a warning on stderr, never raised.
 - `client/`: `models.py` (`LogEntry`, `LogEntity`, `HTTPDetails`), `enums.py`, `exceptions.py`, `extractors.py`.
 - `configs/`: `LogConfig` and its subclasses (`console.py`, `cloud.py`, `multi_handler.py`), `factory.py`.
-- `handlers/`: `base.py` (`LogHandler`), `console.py`, `file.py`, `http.py`, `cloud/` (Datadog, LangSmith).
+- `handlers/`: `base.py` (`LogHandler`), `console.py`, `file.py`, `http.py`, `cloud/` (Datadog).
   The AWS, GCP and Azure handlers raise `NotImplementedError` when constructed.
 - `events.py`: the `Event`, `Log`, `Notification` and `NotificationLog` classes sent with `CrewLogger.emit`.
 - `trace_links.py`: the check and fill for `trace_url` links and templates.
+- `delivery.py`: `Delivery`, the one path a Notification is sent through, `Message` and the `Destination` protocol.
 - `decorators.py`: `@log_call`. It writes one record when the call finishes.
 - `redaction.py`: name-based redaction, standard library only. `safe.py`: `safe_log_config`.
 - `notification_policies.py`: repeat policies for notifications (`always`, `limit`, `back_off`, pauses);

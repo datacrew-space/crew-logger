@@ -24,7 +24,6 @@ CrewLogger uses configuration classes to define logging behavior:
 | `AWSCloudWatchLogConfig` | AWS CloudWatch |
 | `GCPLoggingConfig` | Google Cloud Logging |
 | `AzureLogAnalyticsConfig` | Azure Log Analytics |
-| `LangSmithLogConfig` | LangSmith observability |
 | `MultiHandlerLogConfig` | Multiple handlers |
 
 ## Console Configuration
@@ -204,47 +203,12 @@ config = create_console_datadog_config(
 )
 ```
 
-### LangSmith
-
-```python
-from crew_logger import LangSmithLogConfig, LogLevel
-
-config = LangSmithLogConfig(
-    api_key="your-langsmith-api-key",
-    project_name="observability",
-    tags=["crew-logger", "production"],
-    level=LogLevel.INFO,
-)
-```
-
-Per-run tags:
-
-```python
-await logger.info(
-    "Tagged LangSmith run",
-    extra={"langsmith_tags": ["experiment:A", "tenant:demo"]},
-)
-```
-
-### Console + LangSmith
-
-```python
-from crew_logger import create_console_langsmith_config
-
-config = create_console_langsmith_config(
-    api_key="your-langsmith-api-key",
-    project_name="observability",
-    tags=["crew-logger", "production"],
-    level=LogLevel.INFO,
-)
-```
-
 ### AWS, GCP and Azure are not implemented
 
 `AWSCloudWatchLogConfig`, `GCPLoggingConfig` and `AzureLogAnalyticsConfig` exist, but their handlers
 raise `NotImplementedError` when constructed. `CrewLogger` catches that, prints a warning on stderr and
 runs without that output, so a logger built from one of them writes nothing to the cloud. Use console,
-file, Datadog or LangSmith instead.
+file or Datadog instead.
 
 ## Factory Functions
 
@@ -258,9 +222,6 @@ Quick configuration creation:
 | `create_console_datadog_config()` | Console + Datadog |
 | `create_file_datadog_config()` | File + Datadog |
 | `create_console_file_datadog_config()` | All three |
-| `create_langsmith_config()` | LangSmith only |
-| `create_console_langsmith_config()` | Console + LangSmith |
-| `create_console_file_langsmith_config()` | Console + file + LangSmith |
 
 ### Examples
 
@@ -270,7 +231,6 @@ from crew_logger import (
     create_file_config,
     create_console_file_config,
     create_console_datadog_config,
-    create_console_langsmith_config,
     LogLevel
 )
 
@@ -295,14 +255,6 @@ cloud = create_console_datadog_config(
     datadog_api_key="key",
     datadog_service="service",
     datadog_env="prod"
-)
-
-# Console + LangSmith
-langsmith = create_console_langsmith_config(
-    api_key="your-langsmith-api-key",
-    project_name="observability",
-    tags=["crew-logger", "prod"],
-    level=LogLevel.INFO,
 )
 ```
 
@@ -338,7 +290,7 @@ config = ConsoleLogConfig(
 | Config | Default |
 |--------|---------|
 | `ConsoleLogConfig` (console and file) | `True` |
-| Datadog, LangSmith, HTTP and other configs | `False` |
+| Datadog, HTTP and other configs | `False` |
 
 With `False`, a `Log` or `NotificationLog` still arrives as an ordinary line, filtered by level, with the same
 `id` but without the `event` data or its `attributes`. An `Event` or `Notification` with no level is not sent

@@ -14,7 +14,7 @@ webhook URLs and signing keys. Counters such as `total_tokens` and names such as
 
 It is applied to `extra`, `metadata`, the entity, the error, `http_details` (URL userinfo, query and
 fragment, headers, params, JSON and form bodies, redacted before they are cut to length), the decorator
-`parameters`, and every handler (console, file, HTTP, Datadog, LangSmith). Add your own names with
+`parameters`, and every handler (console, file, HTTP, Datadog). Add your own names with
 `crew_logger.register_sensitive_names(...)`; the defaults cannot be turned off. When reading a value raises an ordinary error
 (`AttributeError`, `TypeError`, `ValueError`, `LookupError`, `OSError`, `RuntimeError`, `ArithmeticError`),
 that value is replaced and the log event is kept.

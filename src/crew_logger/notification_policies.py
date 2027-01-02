@@ -133,7 +133,7 @@ def _capped(text: str) -> str:
     return text[:end] + REDACTED
 
 
-def _clean(text: str) -> str:
+def clean_text(text: str) -> str:
     """``text`` with named secrets hidden, reading at most about ``_TEXT_LIMIT`` characters.
 
     Redaction reads one name per string. So URL credentials and quoted or joined values are
@@ -151,7 +151,7 @@ def _clean(text: str) -> str:
 
 def _shown(key: object) -> str:
     """A key as it may appear in a message."""
-    return repr(_clean(str(key))[:_KEY_IN_MESSAGE_LIMIT])
+    return repr(clean_text(str(key))[:_KEY_IN_MESSAGE_LIMIT])
 
 
 def _utc(
@@ -455,8 +455,8 @@ class NotificationPolicies:
         stored = StoredPause(
             # Added to the difference, so that no sum passes the end of the calendar.
             until=now + min(until - now, timedelta(minutes=policy.longest_pause)),
-            by=_clean(by)[:_BY_LIMIT],
-            reason=_clean(reason)[:_REASON_LIMIT],
+            by=clean_text(by)[:_BY_LIMIT],
+            reason=clean_text(reason)[:_REASON_LIMIT],
         )
         try:
             self._store.write_pause(key, stored)
@@ -464,7 +464,9 @@ class NotificationPolicies:
             raise PolicyStoreError(
                 f"the pause of key {_shown(key)} was not saved ({type(error).__name__})"
             ) from error
-        return NotificationPause(_clean(key), stored.until, stored.by, stored.reason)
+        return NotificationPause(
+            clean_text(key), stored.until, stored.by, stored.reason
+        )
 
     def resume(self, key: str, by: str, now: datetime) -> None:
         """End the pause of ``key`` and clear its wait, so the next one sends.
@@ -520,7 +522,7 @@ class NotificationPolicies:
             wait, pause = waits.get(key), pauses.get(key)
             if policy.kind == "always":
                 wait = pause = None
-            shown = _clean(key)
+            shown = clean_text(key)
             listed.append(
                 NotificationStatus(
                     key=shown,

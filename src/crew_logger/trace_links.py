@@ -1,6 +1,7 @@
 """The links back to the process that sent something: one check for both sources of them.
 
-``Event.trace_url`` and the ``trace_url`` config template are held to the same rule.
+``Event.trace_url``, the ``trace_url`` config template and the ``event_url`` template of
+``Delivery`` are held to the same rule.
 Nothing here quotes the value it refuses, because a URL can carry a credential.
 """
 
@@ -33,24 +34,24 @@ def url_problem(url: str) -> Optional[str]:
     return None
 
 
-def template_problem(template: Any) -> Optional[str]:
+def template_problem(template: Any, placeholder: str = PLACEHOLDER) -> Optional[str]:
     """Why ``template`` cannot be used to build links, or None if it can."""
     if not isinstance(template, str):
         return "must be a string"
     # "x" is not a valid port, so a placeholder cannot stand where one goes.
-    sample = template.replace(PLACEHOLDER, "x")
+    sample = template.replace(placeholder, "x")
     if "{" in sample or "}" in sample:
-        return f"may only contain the placeholder {PLACEHOLDER}"
+        return f"may only contain the placeholder {placeholder}"
     problem = url_problem(sample)
-    if problem is None and PLACEHOLDER in urlsplit(template).netloc:
-        return f"must not have {PLACEHOLDER} in the host"
+    if problem is None and placeholder in urlsplit(template).netloc:
+        return f"must not have {placeholder} in the host"
     return problem
 
 
-def fill(template: str, trace_id: str) -> Optional[str]:
-    """``template`` with the URL-quoted ``trace_id``, or None if that is no longer a link.
+def fill(template: str, value: str, placeholder: str = PLACEHOLDER) -> Optional[str]:
+    """``template`` with the URL-quoted ``value``, or None if that is no longer a link.
 
     Never raises for a template that passed :func:`template_problem`.
     """
-    url = template.replace(PLACEHOLDER, quote(trace_id, safe="", errors="replace"))
+    url = template.replace(placeholder, quote(value, safe="", errors="replace"))
     return None if url_problem(url) else url

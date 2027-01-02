@@ -38,9 +38,6 @@ dev = [
 datadog = [
     "datadog-api-client>=2.0.0",
 ]
-langsmith = [
-    "langsmith>=0.1.144,<0.2.0",
-]
 llm = [
     "httpx>=0.24",
 ]
@@ -53,7 +50,7 @@ tracing = [
     "opentelemetry-exporter-otlp-proto-http>=1.30",
 ]
 all = [
-    "crew-logger[dev,datadog,langsmith,llm,fastapi,tracing]",
+    "crew-logger[dev,datadog,llm,fastapi,tracing]",
 ]
 
 [dependency-groups]
