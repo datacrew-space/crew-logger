@@ -97,6 +97,7 @@ from .notification_policies import (
 )
 from .redaction import register_sensitive_names
 from .safe import safe_log_config
+from .slack import SlackDestination
 from .utils import extract_entity_from_args
 
 __version__ = "2.1.0"
@@ -153,6 +154,7 @@ __all__ = [
     "PauseEndError",
     "PolicyConfigError",
     "PolicyStoreError",
+    "SlackDestination",
     "Tier",
     "UnknownPolicyKeyError",
     # Composable builder + factory functions

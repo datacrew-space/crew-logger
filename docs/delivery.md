@@ -48,6 +48,39 @@ Calls are synchronous. In async code use `await asyncio.to_thread(delivery.deliv
 raises `DeliveryError` when it did not. It must not be an `async` method: `deliver` does not await it. Put a
 deadline on any remote call in it.
 
+## Slack
+
+`SlackDestination` posts each message to one channel with `chat.postMessage`.
+
+```python
+from crew_logger import SlackDestination
+
+
+def read_bot_token() -> str:
+    return secrets.get("slack-bot-token")  # your secret store
+
+
+destination = SlackDestination("C0123456789", token=read_bot_token)  # the channel id
+delivery.deliver(note, destination)
+```
+
+The bot needs the `chat:write` scope and must be in the channel. The token function is called at each send and what
+it returns is not kept. Text from the Event is shown as written: it cannot mention a person or a channel, or make a
+link. The links are the one to the Event and its `trace_url`, and link previews are off.
+
+A send is tried once, with a 5 second timeout (for each wait on the network, not for the whole call). Nothing
+sleeps or retries, and redirects are not followed. A failed send raises `DeliveryError`, with Slack's own error in
+`code` (for example `channel_not_found`), or one of these:
+
+| `code` | Meaning |
+|--------|---------|
+| `ratelimited` | HTTP 429; `retry_after` holds the seconds to wait, or `None` when Slack gave no usable value |
+| `timeout` | Slack did not answer in time; the message may still have arrived |
+| `request_failed` | the request could not be made, or the connection broke |
+| `redirected`, `http_500`, ... | an HTTP status other than 200 and 429 |
+| `bad_response` | the answer is not what `chat.postMessage` returns |
+| `no_token` | the token function raised, or did not return a usable token |
+
 ## The message
 
 | Field | Holds |
@@ -77,6 +110,16 @@ All of these are `DeliveryError`.
 An error from `send` or `is_recorded` is reported by its type only, because its text can hold a credential. Log
 the detail inside your Destination, redacted, if you need it. `KeyboardInterrupt` and `asyncio.CancelledError`
 pass through.
+
+A Destination can set two fields on the `DeliveryError` it raises, and `deliver` keeps them: `code`, at most 64
+letters, digits and `_`, and `retry_after`, in seconds and at most a day. A value of another shape is dropped.
+
+```python
+try:
+    delivery.deliver(note, destination)
+except DeliveryError as error:
+    print(error.code, error.retry_after)
+```
 
 ## Secrets
 
