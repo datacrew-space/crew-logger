@@ -34,6 +34,8 @@ from .notification_store import (
 from .redaction import REDACTED, is_sensitive_name, redact
 
 DEFAULT_LONGEST_PAUSE_MINUTES = 1440
+#: Redaction takes quadratic time on crafted text, so no more than this is read.
+_TEXT_LIMIT = 4000
 _BY_LIMIT = 100
 _REASON_LIMIT = 500
 _KEY_IN_MESSAGE_LIMIT = 200
@@ -51,6 +53,9 @@ _ASSIGNED = re.compile(
     r"""(?<![\w.-])([\w.-]+)=(?=("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|)"""
     r"""((?:(?!\s|[;,&|?#][\w.-]+=).)*))"""
 )
+
+# The start of text that redaction reads as one document: JSON, or a URL.
+_ONE_DOCUMENT = re.compile(r"\s*(?:[{\[]|[A-Za-z][A-Za-z0-9+.\-]*://)")
 
 HoldReason = Literal["waiting", "paused"]
 
@@ -109,14 +114,33 @@ def _hide_assigned(text: str) -> str:
     return "".join(parts)
 
 
+def _capped(text: str) -> str:
+    """``text``, or as much of a long one as is still redacted as the whole would be.
+
+    A cut can remove what redaction needs, such as the ``@`` after a URL password. So the cut
+    is made after a space, which no URL credential or ``name=value`` name spans, and a quoted
+    value that loses its end is hidden to the end. JSON and a URL are read as one document,
+    so a long one is hidden whole.
+    """
+    if len(text) <= _TEXT_LIMIT:
+        return text
+    if _ONE_DOCUMENT.match(text):
+        return REDACTED
+    end = _TEXT_LIMIT
+    while end and not text[end - 1].isspace():
+        end -= 1
+    # The mark keeps the space in front of it, so what is left is not read as a form body.
+    return text[:end] + REDACTED
+
+
 def _clean(text: str) -> str:
-    """``text`` with named secrets hidden.
+    """``text`` with named secrets hidden, reading at most about ``_TEXT_LIMIT`` characters.
 
     Redaction reads one name per string. So URL credentials and quoted or joined values are
     hidden first wherever they stand, then the text is redacted word by word and between
     punctuation. Coarse comes first, so a value that holds a separator is hidden whole.
     """
-    text = _URL_USERINFO.sub(f"{REDACTED}@", redact(str(text)))
+    text = _URL_USERINFO.sub(f"{REDACTED}@", redact(_capped(str(text))))
     text = _hide_assigned(text)
     for separators in (r"(\s+)", r"([\s,;?&|]+)"):
         pieces = re.split(separators, text)

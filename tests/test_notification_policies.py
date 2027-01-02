@@ -989,3 +989,82 @@ def test_a_secret_in_a_key_is_hidden_in_status_errors_and_logs(path, log_text):
     shown.append(log_text())
     for text in shown:
         assert "FAKE" not in text
+
+
+# --- the cap on text before it is redacted ---------------------------------------
+
+LIMIT = notification_policies._TEXT_LIMIT
+#: Redaction takes quadratic time on this, about half a minute for each uncapped string.
+CRAFTED = "a=" * 16_000
+
+
+def test_a_crafted_by_or_reason_does_not_stall_a_pause(policies):
+    start = time.monotonic()
+    policies.pause("disk.full", NOW + minutes(5), CRAFTED, CRAFTED, NOW)
+    policies.resume("disk.full", CRAFTED, NOW)
+    # Generous: well under a second with the cap.
+    assert time.monotonic() - start < 10
+
+
+def test_a_crafted_key_does_not_stall_any_call(policies):
+    start = time.monotonic()
+    key = "door." + CRAFTED
+    policies.pause(key, NOW + minutes(5), "sam", "x", NOW)
+    policies.status(NOW)
+    policies.resume(key, "sam", NOW)
+    with pytest.raises(UnknownPolicyKeyError):
+        policies.pause(CRAFTED, NOW + minutes(5), "sam", "x", NOW)
+    assert time.monotonic() - start < 10
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        f"db=postgres://u:{CANARY}@example.invalid/x",
+        f"{FIELD_A}={CANARY}",
+        f'{FIELD_B}="one two {CANARY}" after',
+        f'{FIELD_B}="x&y={CANARY}"',
+        f'{{"{FIELD_A}":"{CANARY}"}}',
+    ],
+)
+def test_the_cut_never_shows_part_of_a_credential(policies, secret):
+    """Put the limit at every place inside ``secret``.
+
+    The filler is a long hidden value, so that what stands near the limit ends up inside the
+    500 characters that are kept.
+    """
+    for inside in range(len(secret) + 1):
+        for lead, tail in (("", " z" * 50), (" ", "z" * 99)):
+            head = f"{FIELD_B}={'z' * (LIMIT - inside - len(FIELD_B) - 2)}"
+            text = lead + head + " " + secret + tail
+            reason = policies.pause("disk.full", NOW + minutes(5), "sam", text, NOW)
+            assert "FAKE" not in reason.reason, (inside, lead)
+            assert CANARY[:6] not in reason.reason, (inside, lead)
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        f'{{"{FIELD_B}": {{"v": "',
+        f'[{{"{FIELD_B}": ["',
+        "https://user:",
+    ],
+)
+def test_a_long_document_that_cannot_be_cut_safely_is_hidden_whole(policies, start):
+    """JSON and a URL are read as one, so a part of one is not redacted the same way."""
+    text = f"{start}{CANARY} " + "y " * LIMIT + '"}}@example.invalid/'
+    pause = policies.pause("disk.full", NOW + minutes(5), "sam", text, NOW)
+    assert pause.reason == "[REDACTED]"
+
+
+def test_the_words_before_a_cut_are_not_read_as_a_form_body(policies):
+    """Alone, the first word reads as a form body, which hides less of it."""
+    text = f'{FIELD_B}="q&x={CANARY}" ' + "z" * LIMIT
+    pause = policies.pause("disk.full", NOW + minutes(5), "sam", text, NOW)
+    assert "FAKE" not in pause.reason
+
+
+def test_a_long_reason_keeps_its_start(policies):
+    text = "replacing the disk " * 500
+    pause = policies.pause("disk.full", NOW + minutes(5), "sam", text, NOW)
+    assert pause.reason == text[:500]

@@ -135,3 +135,7 @@ out a stored row that it cannot read, and logs its key.
 password of a URL. A secret in ordinary prose (`api_key: ...`, `api_key = ...` with spaces, `--password ...`,
 JSON inside a sentence, or the bare value) is not, and an unquoted value ends at the first space. Keys are stored as given, because they have to match, and are redacted the same way in
 status, results, errors and log lines. Do not put secrets in keys.
+
+Redaction reads at most about 4,000 characters of `by`, `reason` or a key shown in a message or a status, so
+that crafted text cannot stall a caller. A longer text is cut at a space and ends in `[REDACTED]`. It is
+replaced by `[REDACTED]` altogether when it has no space to cut at, or starts like JSON or a URL.
