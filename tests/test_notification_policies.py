@@ -1068,3 +1068,83 @@ def test_a_long_reason_keeps_its_start(policies):
     text = "replacing the disk " * 500
     pause = policies.pause("disk.full", NOW + minutes(5), "sam", text, NOW)
     assert pause.reason == text[:500]
+
+
+# --- a condition that is over ----------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["door.back", "disk.full"])
+def test_ended_clears_the_wait_so_the_next_one_sends(policies, key):
+    policies.sent(key, NOW)
+    policies.ended(key, NOW + minutes(1))
+    assert policies.decide(key, NOW + minutes(1)) == NotificationDecision(send=True)
+
+
+def test_after_ended_a_grown_back_off_starts_at_the_first_wait(policies):
+    wait_after_send(policies, "door.back", NOW)
+    assert wait_after_send(policies, "door.back", NOW + minutes(15)) == minutes(30)
+    policies.ended("door.back", NOW + minutes(46))
+    assert wait_after_send(policies, "door.back", NOW + minutes(46)) == minutes(15)
+
+
+def test_ended_keeps_a_pause_and_leaves_other_keys_waiting(policies):
+    policies.sent("door.back", NOW)
+    policies.sent("door.front", NOW)
+    pause = policies.pause("door.back", NOW + minutes(60), "sam", "painting", NOW)
+    policies.ended("door.back", NOW + minutes(1))
+    assert policies.decide("door.back", NOW + minutes(1)) == NotificationDecision(
+        send=False, until=pause.until, reason="paused"
+    )
+    status = {s.key: s for s in policies.status(NOW + minutes(1))}
+    assert status["door.back"].last_sent is None
+    assert status["door.back"].pause == pause
+    assert status["door.front"].last_sent == NOW
+
+
+@pytest.mark.parametrize("key", [None, "unmatched", "smoke", "disk.full"])
+def test_ended_does_nothing_without_a_record_to_clear(policies, path, log_text, key):
+    policies.ended(key, NOW)
+    assert not path.exists()
+    assert log_text() == ""
+
+
+@pytest.mark.parametrize("damage", ["sent_at = 'nonsense'", "minutes = 'soon'"])
+def test_ended_clears_a_damaged_wait(policies, path, damage):
+    policies.sent("disk.full", NOW)
+    run_sql(path, f"UPDATE waits SET {damage}")
+    policies.ended("disk.full", NOW)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM waits").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("damage", ["until = 'nonsense'", "reason = NULL"])
+def test_ended_leaves_a_damaged_pause_as_it_is(policies, path, damage):
+    policies.sent("disk.full", NOW)
+    policies.pause("disk.full", NOW + minutes(60), "sam", "x", NOW)
+    run_sql(path, f"UPDATE pauses SET {damage}")
+    with closing(sqlite3.connect(path)) as db:
+        before = db.execute("SELECT * FROM pauses").fetchall()
+    policies.ended("disk.full", NOW)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM pauses").fetchall() == before
+        assert db.execute("SELECT count(*) FROM waits").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("record", ["not a database", "missing folder"])
+def test_ended_warns_and_returns_when_the_record_cannot_be_written(
+    tmp_path, log_text, record
+):
+    if record == "not a database":
+        target = tmp_path / "notifications.db"
+        target.write_text("this is not a database, " * 20)
+    else:
+        target = tmp_path / "absent" / "notifications.db"
+    build(target).ended("disk.full", NOW)
+    assert "could not clear a wait for key 'disk.full'" in log_text()
+    assert "the notification may stay held" in log_text()
+
+
+def test_ended_refuses_a_naive_time(policies):
+    for key in (None, "disk.full"):
+        with pytest.raises(NaiveDatetimeError):
+            policies.ended(key, datetime(2030, 1, 1, 12, 0))

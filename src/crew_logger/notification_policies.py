@@ -287,11 +287,16 @@ def _hold(
     return NotificationDecision(send=False, until=until, reason=reason)
 
 
-def _report(action: str, key: str, error: Exception) -> None:
+def _report(
+    action: str,
+    key: str,
+    error: Exception,
+    effect: str = "the notification may repeat",
+) -> None:
     # The type only: an error message may quote what is stored.
     get_logger().warning_sync(
         f"notification policies: could not {action} for key {_shown(key)} "
-        f"({type(error).__name__}); the notification may repeat"
+        f"({type(error).__name__}); {effect}"
     )
 
 
@@ -412,6 +417,20 @@ class NotificationPolicies:
             )
         except STORE_ERRORS as error:
             _report("record a held notification", key, error)
+
+    def ended(self, key: str | None, now: datetime) -> None:
+        """Record that the condition behind ``key`` is over, so the next one sends.
+
+        The wait is cleared, and the one after the next send is the policy's first. A pause
+        stays as it is; :meth:`resume` is what ends one.
+        """
+        _utc(now)
+        if self._limited(key) is None:
+            return
+        try:
+            self._store.delete_wait(key)
+        except STORE_ERRORS as error:
+            _report("clear a wait", key, error, "the notification may stay held")
 
     def pause(
         self, key: str, until: datetime, by: str, reason: str, now: datetime
