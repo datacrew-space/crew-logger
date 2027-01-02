@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, Literal, Optional
 
+from .. import trace_backend
 from ..redaction import REDACTED, WALK_ERRORS, redact, redact_body, redact_url
 from .enums import LogLevel
 
@@ -253,6 +254,14 @@ class CorrelationManager:
         Each call creates a NEW span that chains to the previous span,
         enabling span-per-log microservices-style tracing.
         """
+        # Inside a traced run the running step is the span; the chain below is for the rest.
+        running = trace_backend.current_ids()
+        if running:
+            trace_id, span_id, parent_span_id = running
+            return Correlation(
+                trace_id=trace_id, span_id=span_id, parent_span_id=parent_span_id
+            )
+
         # Get or create trace_id (persists across logs)
         current_trace_id = self.trace_id_var.get()
         if not current_trace_id:

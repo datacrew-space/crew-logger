@@ -43,6 +43,7 @@ import re
 import time
 from typing import Any, AsyncIterator, Dict, Mapping, Optional
 
+from . import trace_backend
 from .client.enums import LogLevel
 from .client.models import HTTPDetails, correlation_manager
 from .logger import get_logger
@@ -396,6 +397,7 @@ class LLMCall:
         if isinstance(stream, bool):
             self._fields["stream"] = stream
         self.set_resolved(backend=backend)
+        self._step = trace_backend.start_model_step(endpoint)
 
     # -- observations ---------------------------------------------------------
 
@@ -491,6 +493,8 @@ class LLMCall:
             llm["status_code"] = status_code
         llm["endpoint"] = self._endpoint
         failed = error_class is not None
+        if self._step:
+            self._step.finish(llm, llm.get("error_type") or error_class)
         level = LogLevel.INFO
         if failed:
             level = (
