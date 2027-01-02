@@ -1,4 +1,11 @@
 # Logging-specific exceptions
+import re
+from typing import Optional
+
+_CODE = re.compile(r"[A-Za-z0-9_]{1,64}")
+_LONGEST_WAIT = 86_400
+
+
 class LoggingError(Exception):
     """Base exception for logging errors"""
 
@@ -44,7 +51,49 @@ class PolicyStoreError(NotificationPolicyError):
 
 
 class DeliveryError(LoggingError):
-    """A Notification was not delivered"""
+    """A Notification was not delivered
+
+    ``Delivery.deliver`` drops the text of what a Destination raises, and keeps these two
+    fields. A value of another shape is dropped, so that neither can carry free text.
+
+    Args:
+        code: Why, in at most 64 letters, digits and ``_``.
+        retry_after: How many seconds to wait before another send, at most a day.
+
+    Example:
+        >>> str(DeliveryError("not sent", code="ratelimited", retry_after=30))
+        'not sent (code ratelimited, retry after 30 s)'
+    """
+
+    def __init__(
+        self,
+        *args: object,
+        code: Optional[str] = None,
+        retry_after: Optional[float] = None,
+    ) -> None:
+        super().__init__(*args)
+        self.code = (
+            str.__str__(code)
+            if isinstance(code, str) and _CODE.fullmatch(code)
+            else None
+        )
+        # The range test also refuses NaN and infinity.
+        self.retry_after = (
+            retry_after
+            if isinstance(retry_after, (int, float))
+            and not isinstance(retry_after, bool)
+            and 0 <= retry_after <= _LONGEST_WAIT
+            else None
+        )
+
+    def __str__(self) -> str:
+        wait = self.retry_after
+        shown = (
+            f"code {self.code}" if self.code else "",
+            "" if wait is None else f"retry after {wait:g} s",
+        )
+        fields = ", ".join(filter(None, shown))
+        return f"{super().__str__()} ({fields})" if fields else super().__str__()
 
 
 class DeliveryConfigError(DeliveryError):

@@ -235,6 +235,52 @@ def test_a_failed_send_is_a_delivery_error_without_the_cause_text(error):
     assert failed.value.__cause__ is None
 
 
+@pytest.mark.parametrize(
+    ("fields", "text"),
+    [
+        ({"code": "channel_not_found"}, " (code channel_not_found)"),
+        ({"retry_after": 30}, " (retry after 30 s)"),
+        (
+            {"code": "ratelimited", "retry_after": 1.5},
+            " (code ratelimited, retry after 1.5 s)",
+        ),
+    ],
+)
+def test_the_code_and_wait_of_a_failed_send_reach_the_caller(fields, text):
+    error = DeliveryError(f"{FIELD}={CANARY}", **fields)
+    with pytest.raises(DeliveryError) as failed:
+        delivery().deliver(note(), Broken(error))
+    assert failed.value.code == fields.get("code")
+    assert failed.value.retry_after == fields.get("retry_after")
+    assert str(failed.value) == f"Broken did not send: DeliveryError{text}"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("code", f"{FIELD}={CANARY}"),
+        ("code", "a-b"),
+        ("code", "a" * 65),
+        ("code", "ok\n"),
+        ("code", 422),
+        ("retry_after", -1),
+        ("retry_after", float("nan")),
+        ("retry_after", float("inf")),
+        ("retry_after", 10**400),
+        ("retry_after", True),
+        ("retry_after", "30"),
+    ],
+)
+def test_a_field_of_the_wrong_shape_is_dropped(name, value):
+    assert getattr(DeliveryError("x", **{name: value}), name) is None
+    changed = DeliveryError("x")
+    setattr(changed, name, value)  # deliver checks again
+    with pytest.raises(DeliveryError) as failed:
+        delivery().deliver(note(), Broken(changed))
+    assert getattr(failed.value, name) is None
+    assert str(failed.value) == "Broken did not send: DeliveryError"
+
+
 @pytest.mark.parametrize("error", [KeyboardInterrupt(), asyncio.CancelledError()])
 def test_interrupts_and_cancellation_pass_through(error):
     with pytest.raises(type(error)):
