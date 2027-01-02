@@ -145,9 +145,7 @@ class PrivacyRule:
             name=name,
             context=span.context,
             parent=span.parent,
-            resource=Resource(
-                self.attributes(span.resource.attributes, SAFE_RESOURCE)
-            ),
+            resource=Resource(self.attributes(span.resource.attributes, SAFE_RESOURCE)),
             attributes=attributes,
             events=events,
             links=[Link(link.context) for link in span.links],

@@ -58,9 +58,15 @@ class TracingConfig:
 
     def __post_init__(self) -> None:
         parts = urlsplit(self.endpoint)
-        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.username
+        ):
             # The address is not quoted: it can carry a credential.
-            raise TracingConfigError("the trace endpoint must be an http(s) URL with no user")
+            raise TracingConfigError(
+                "the trace endpoint must be an http(s) URL with no user"
+            )
 
     @classmethod
     def langfuse(
@@ -149,9 +155,20 @@ class _RunSpans(BatchSpanProcessor):
         (self._now.on_end if self._now else super().on_end)(span)
 
 
+def _ids(span: trace.Span) -> trace_backend.StepIds:
+    ids = span.get_span_context()
+    parent = getattr(span, "parent", None)
+    return (
+        format_trace_id(ids.trace_id),
+        format_span_id(ids.span_id),
+        format_span_id(parent.span_id) if parent else None,
+    )
+
+
 class _ModelStep:
     def __init__(self, span: trace.Span) -> None:
         self._span = span
+        self.ids = _ids(span)
 
     def finish(self, fields: Mapping[str, Any], error_type: Optional[str]) -> None:
         names = {
@@ -190,17 +207,11 @@ class Tracing:
 
     # -- trace_backend.TraceBackend --------------------------------------------------
 
-    def current_ids(self) -> Optional[tuple[str, str, Optional[str]]]:
+    def current_ids(self) -> Optional[trace_backend.StepIds]:
         span = trace.get_current_span()
-        ids = span.get_span_context()
-        if _run.get() is None or not ids.is_valid:
+        if _run.get() is None or not span.get_span_context().is_valid:
             return None
-        parent = getattr(span, "parent", None)
-        return (
-            format_trace_id(ids.trace_id),
-            format_span_id(ids.span_id),
-            format_span_id(parent.span_id) if parent else None,
-        )
+        return _ids(span)
 
     def start_model_step(self, endpoint: str) -> Optional[_ModelStep]:
         if _run.get() is None:
@@ -225,7 +236,7 @@ def configure_tracing(
     An application that already set an OpenTelemetry provider, or passes one, keeps it: this
     adds one more destination. ``exporter`` replaces the HTTP exporter and sends at once (for tests).
     """
-    global _tracing  # noqa: PLW0603 - one process, one trace destination
+    global _tracing
     if config is None:
         _tracing = None
         trace_backend.set_backend(None)
@@ -282,7 +293,7 @@ class Step:
         }
         self.set(**{k: v for k, v in found.items() if v is not None})
 
-    def set_content(self, input: Any = None, output: Any = None) -> None:  # noqa: A002
+    def set_content(self, input: Any = None, output: Any = None) -> None:
         """Text that is kept only when the application turned ``capture_content`` on."""
         if self._content:
             found = {
