@@ -5,12 +5,12 @@ handler configs into one logger config. The named ``create_*_config`` helpers
 are thin, backward-compatible shims over it for the most common combinations.
 """
 
-from typing import Any, List, Optional
+from typing import Any, Optional
 
 from ..client.enums import LogLevel
 from ..client.exceptions import LogConfigError
 from .base import LogConfig
-from .cloud import DatadogLogConfig, LangSmithLogConfig
+from .cloud import DatadogLogConfig
 from .console import ConsoleLogConfig
 from .multi_handler import HandlerConfig, MultiHandlerLogConfig
 
@@ -161,96 +161,6 @@ def create_console_datadog_config(
             env=datadog_env,
             **kwargs,
         ),
-        **kwargs,
-    )
-
-
-def create_langsmith_config(
-    api_key: Optional[str] = None,
-    api_url: Optional[str] = None,
-    project_name: str = "crew-logger",
-    run_type: str = "tool",
-    tags: Optional[List[str]] = None,
-    level: LogLevel = LogLevel.INFO,
-    **kwargs: Any,
-) -> LangSmithLogConfig:
-    """Create a single LangSmith logging configuration.
-
-    Args:
-        api_key: Explicit LangSmith key. Falls back to env defaults when omitted.
-        api_url: Override the LangSmith API endpoint.
-        project_name: Destination project shown in LangSmith UI.
-        run_type: Logical run type (e.g., ``"tool"`` or ``"chain"``).
-        tags: Static tags to apply to every run; defaults to ``["crew-logger"]``.
-        level: Minimum log level for buffered entries.
-        **kwargs: Additional `LogConfig` overrides (batch size, flush interval, etc.).
-
-    Returns:
-        LangSmithLogConfig: Config ready to pass to ``CrewLogger`` or multi-handler factories.
-    """
-    return LangSmithLogConfig(
-        api_key=api_key,
-        api_url=api_url,
-        project_name=project_name,
-        run_type=run_type,
-        tags=tags or ["crew-logger"],
-        level=level,
-        **kwargs,
-    )
-
-
-def create_console_langsmith_config(
-    api_key: Optional[str] = None,
-    api_url: Optional[str] = None,
-    project_name: str = "crew-logger",
-    run_type: str = "tool",
-    tags: Optional[List[str]] = None,
-    level: LogLevel = LogLevel.INFO,
-    pretty_print: bool = True,
-    **kwargs: Any,
-) -> LogConfig:
-    """Create a dual console + LangSmith configuration."""
-    return build_config(
-        _console_cfg(level, pretty_print, **kwargs),
-        create_langsmith_config(
-            api_key=api_key,
-            api_url=api_url,
-            project_name=project_name,
-            run_type=run_type,
-            tags=tags,
-            level=level,
-            **kwargs,
-        ),
-        level=level,
-        **kwargs,
-    )
-
-
-def create_console_file_langsmith_config(
-    file_path: str,
-    api_key: Optional[str] = None,
-    api_url: Optional[str] = None,
-    project_name: str = "crew-logger",
-    run_type: str = "tool",
-    tags: Optional[List[str]] = None,
-    level: LogLevel = LogLevel.INFO,
-    pretty_print: bool = True,
-    **kwargs: Any,
-) -> LogConfig:
-    """Create a console + file + LangSmith configuration."""
-    return build_config(
-        _console_cfg(level, pretty_print, **kwargs),
-        _file_cfg(file_path, level, **kwargs),
-        create_langsmith_config(
-            api_key=api_key,
-            api_url=api_url,
-            project_name=project_name,
-            run_type=run_type,
-            tags=tags,
-            level=level,
-            **kwargs,
-        ),
-        level=level,
         **kwargs,
     )
 

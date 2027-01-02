@@ -192,7 +192,7 @@ redacted like everything else; a secret in free text is not found.
 
 ## Configuration
 
-Console, file, multi-handler, Datadog and LangSmith configuration, and the factory functions, are in the
+Console, file, multi-handler and Datadog configuration, and the factory functions, are in the
 [Configuration Guide](./configuration.md).
 
 ## Using Decorators
@@ -544,7 +544,7 @@ await logger.info("Bold green", color="bold_green")
 Need logging?
 |-- Simple console            -> ConsoleLogConfig
 |-- Console + file            -> create_console_file_config()
-|-- Datadog or LangSmith      -> create_console_datadog_config() / create_console_langsmith_config()
+|-- Datadog                   -> create_console_datadog_config()
 |-- Several outputs           -> MultiHandlerLogConfig
 `-- Log a function's calls    -> the @log_call decorator
 ```
@@ -559,7 +559,7 @@ Need logging?
 
 ## When is a line written?
 
-| Call | When it returns | Console and file | Network handlers (HTTP, Datadog, LangSmith) |
+| Call | When it returns | Console and file | Network handlers (HTTP, Datadog) |
 |---|---|---|---|
 | `await logger.info(...)` | The entry is already written | Yes, in call order, before the await returns | Queued; sent when `batch_size` entries wait, on the interval flush, on `flush()`/`close()` and at interpreter exit |
 | `logger.info_sync(...)` (any `*_sync`), with or without a running loop | The entry is already written | Same | Same. With no loop running they are sent before it returns |
@@ -589,8 +589,8 @@ Awaited and sync calls take the same path, so order is the order of the calls.
   order, so a sync line cannot be written before the earlier awaited lines, and letting it in between groups
   would not make it return sooner.
 - An entry that cannot be rendered is skipped, not retried: a message with a lone surrogate (not valid
-  UTF-8), or an `extra` whose `__str__` or `to_dict` raises. Every handler (console, file, HTTP, Datadog,
-  LangSmith) formats and encodes each entry on its own, writes the rest in one write, and reports on stderr
+  UTF-8), or an `extra` whose `__str__` or `to_dict` raises. Every handler (console, file, HTTP,
+  Datadog) formats and encodes each entry on its own, writes the rest in one write, and reports on stderr
   how many entries it skipped and the error type, never the content. Only the skipped entry's own `await`
   returns `False`; the others in the same batch return `True`.
 - If stdout is a pipe that nobody reads, interpreter exit can hang. That is true with or without this logger

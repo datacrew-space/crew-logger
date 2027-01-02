@@ -11,7 +11,7 @@ docs, in tests or in commit messages that you would not publish.
   that fails to build is skipped with a warning on stderr, never raised.
 - `client/`: `models.py` (`LogEntry`, `LogEntity`, `HTTPDetails`), `enums.py`, `exceptions.py`, `extractors.py`.
 - `configs/`: `LogConfig` and its subclasses (`console.py`, `cloud.py`, `multi_handler.py`), `factory.py`.
-- `handlers/`: `base.py` (`LogHandler`), `console.py`, `file.py`, `http.py`, `cloud/` (Datadog, LangSmith).
+- `handlers/`: `base.py` (`LogHandler`), `console.py`, `file.py`, `http.py`, `cloud/` (Datadog).
   The AWS, GCP and Azure handlers raise `NotImplementedError` when constructed.
 - `events.py`: the `Event`, `Log`, `Notification` and `NotificationLog` classes sent with `CrewLogger.emit`.
 - `trace_links.py`: the check and fill for `trace_url` links and templates.

@@ -35,8 +35,7 @@ crew_logger/
 │       ├── datadog.py          # DatadogHandler
 │       ├── aws.py              # AWSCloudWatchHandler
 │       ├── gcp.py              # GCPLoggingHandler
-│       ├── azure.py            # AzureLogAnalyticsHandler
-│       └── langsmith.py        # LangSmithHandler
+│       └── azure.py            # AzureLogAnalyticsHandler
 │
 ├── __init__.py                  # Package exports
 ├── logger.py                    # Main CrewLogger class

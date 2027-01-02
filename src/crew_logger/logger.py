@@ -55,7 +55,6 @@ from .handlers.cloud.aws import AWSCloudWatchHandler
 from .handlers.cloud.azure import AzureLogAnalyticsHandler
 from .handlers.cloud.datadog import DatadogHandler
 from .handlers.cloud.gcp import GCPLoggingHandler
-from .handlers.cloud.langsmith import LangSmithHandler
 from .handlers.console import ConsoleHandler
 from .handlers.file import FileHandler
 from .redaction import redact
@@ -223,8 +222,6 @@ class CrewLogger:
                             self.handlers.append(GCPLoggingHandler(config))
                         elif cloud_provider == "azure":
                             self.handlers.append(AzureLogAnalyticsHandler(config))
-                        elif cloud_provider == "langsmith":
-                            self.handlers.append(LangSmithHandler(config))
                         else:
                             raise LogConfigError(
                                 f"Unknown cloud provider: {cloud_provider}"
