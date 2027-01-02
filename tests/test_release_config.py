@@ -56,11 +56,31 @@ def _release_workflow():
     return (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf8")
 
 
-def test_release_workflow_has_only_the_release_job():
+def test_release_workflow_releases_and_starts_publish_but_never_uploads():
     jobs = _release_workflow().split("\njobs:\n", 1)[1]
-    assert re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE) == ["release"]
+    assert re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE) == [
+        "release",
+        "start-publish",
+    ]
     assert "pypi" not in jobs.lower()
     assert "twine" not in jobs.lower()
+    assert "id-token" not in jobs
+
+
+def test_publish_is_started_on_the_tag_only_after_a_release():
+    job = _release_workflow().split("\n  start-publish:\n", 1)[1]
+    assert "needs: release\n" in job
+    assert "if: needs.release.outputs.release-created == 'true'" in job
+    assert 'gh workflow run publish.yml --ref "$TAG"' in job
+    assert re.findall(r"^      ([\w-]+): (?:read|write)$", job, re.MULTILINE) == [
+        "actions"
+    ]
+
+
+def test_publish_is_not_started_twice_when_the_release_token_is_set():
+    job = _release_workflow().split("\n  start-publish:\n", 1)[1]
+    assert "HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN != '' }}" in job
+    assert "if: env.HAS_RELEASE_TOKEN != 'true'" in job
 
 
 def test_release_job_is_skipped_while_the_runner_variable_is_unset():
