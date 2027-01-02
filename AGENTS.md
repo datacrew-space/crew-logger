@@ -2,7 +2,7 @@
 
 crew-logger is an async-first structured logging library for Python (distribution `crew-logger`, import `crew_logger`,
 version in `pyproject.toml`) with a sibling TypeScript package in `ts/`. It hides secrets by name in
-everything it writes. The repository is private today and will become public: write nothing here, in
+everything it writes. The repository is public: write nothing here, in
 docs, in tests or in commit messages that you would not publish.
 
 ## Module map (`src/crew_logger/`)

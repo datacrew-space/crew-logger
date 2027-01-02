@@ -13,4 +13,5 @@ All documentation lives here, except the top-level README, CONTRIBUTING, SECURIT
 | [best-practices.md](best-practices.md) | Patterns and anti-patterns |
 | [architecture.md](architecture.md) | Package layout and how to extend it |
 | [console-colors.md](console-colors.md) | Colours in console output |
+| [adr/](adr/0001-optional-agent-tracing.md) | Decision records: why something is built the way it is |
 | [releasing.md](releasing.md) | How a release happens, how it reaches PyPI and what only the owner sets |
