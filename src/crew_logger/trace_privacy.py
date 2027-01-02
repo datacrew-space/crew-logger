@@ -20,6 +20,9 @@ from .redaction import redact
 
 WITHHELD = "[withheld]"
 
+RUN_PARENT = 1
+"""The stand-in parent of a run's first span. It is not a real span and never leaves."""
+
 # The names OpenTelemetry and Langfuse give to facts about a step. OpenTelemetry still marks
 # its AI names "Development", so this table is the one place to change them.
 SAFE_ATTRIBUTES = frozenset(
@@ -65,21 +68,47 @@ _JSON_NUMBERS = frozenset(
     {"langfuse.observation.usage_details", "langfuse.observation.cost_details"}
 )
 
-_TOKEN = re.compile(r"[A-Za-z0-9._:/@+-]{1,128}")
+_TOKEN = re.compile(r"[A-Za-z0-9._:@+-]{1,128}")
+# A model is often "provider/model"; nothing else may hold a slash, which would pass a file path.
+_MODEL = re.compile(r"[A-Za-z0-9._:-]{1,64}(/[A-Za-z0-9._:-]{1,64}){0,2}")
+_MODEL_NAMES = frozenset(
+    {
+        "gen_ai.request.model",
+        "gen_ai.response.model",
+        "langfuse.observation.model.name",
+    }
+)
+_USAGE = re.compile(
+    r"(input|output|total|cache|reasoning|prompt|completion)[a-z0-9_]{0,40}"
+)
+_REASON = re.compile(r"[a-z_]{1,32}")
+_KEY_SHAPE = re.compile(
+    r"(?i)\b(sk|pk|ghp|gho|ghs|github_pat|xox[a-z]|glpat|akia|eyj)[-_a-z0-9]{12,}"
+)
 # One or two words: "hunt-turn", "chat gpt-x", "GET /items/{id}". A sentence is not a name.
 _NAME = re.compile(r"[\w.:/<>{}@+-]{1,96}( [\w.:/<>{}@+-]{1,96})?")
 
 
-def _token(value: Any) -> Any:
-    """``value`` if it is a number or an identifier, else None. Free text is neither."""
+def _matches(value: Any, pattern: re.Pattern[str]) -> bool:
+    return bool(
+        isinstance(value, str)
+        and pattern.fullmatch(value)
+        and not _KEY_SHAPE.search(value)
+        and redact(value) == value
+    )
+
+
+def _safe(key: str, value: Any) -> Any:
+    """``value`` if it is a number or one identifier, else None.
+
+    A list is refused, because a list of words is a sentence. Finish reasons are the exception.
+    """
     if isinstance(value, (bool, int, float)):
         return value
-    if isinstance(value, str):
-        return value if _TOKEN.fullmatch(value) and redact(value) == value else None
-    if isinstance(value, Sequence):
-        kept = [_token(item) for item in value]
-        return None if None in kept else kept
-    return None
+    if key == "gen_ai.response.finish_reasons" and isinstance(value, (list, tuple)):
+        fits = len(value) <= 4 and all(_matches(item, _REASON) for item in value)
+        return list(value) if fits else None
+    return value if _matches(value, _MODEL if key in _MODEL_NAMES else _TOKEN) else None
 
 
 def _numbers(value: Any) -> Optional[str]:
@@ -94,7 +123,7 @@ def _numbers(value: Any) -> Optional[str]:
         {
             key: number
             for key, number in parsed.items()
-            if _TOKEN.fullmatch(key)
+            if _USAGE.fullmatch(key)
             and isinstance(number, (int, float))
             and not isinstance(number, bool)
         }
@@ -117,7 +146,7 @@ class PrivacyRule:
         for key, value in (attributes or {}).items():
             if key not in names:
                 continue
-            kept = _numbers(value) if key in _JSON_NUMBERS else _token(value)
+            kept = _numbers(value) if key in _JSON_NUMBERS else _safe(key, value)
             if kept is not None:
                 out[key] = kept
         return out
@@ -125,6 +154,14 @@ class PrivacyRule:
     def _content(self, attributes: Optional[Mapping[str, Any]]) -> dict[str, Any]:
         """Everything, with values redacted by name."""
         return dict(redact(dict(attributes or {})))
+
+    @staticmethod
+    def _scope(scope: InstrumentationScope) -> InstrumentationScope:
+        """The name and version of the library that made the span."""
+        version = scope.version if _matches(scope.version, _TOKEN) else None
+        return InstrumentationScope(
+            scope.name if _matches(scope.name, _TOKEN) else WITHHELD, version
+        )
 
     def apply(self, span: ReadableSpan) -> ReadableSpan:
         scope = span.instrumentation_scope
@@ -140,11 +177,13 @@ class PrivacyRule:
             attributes = self.attributes(span.attributes, self._allowed)
             events = []
             status = Status(span.status.status_code)
-            name = span.name if _NAME.fullmatch(span.name) else WITHHELD
+            name = span.name if _matches(span.name, _NAME) else WITHHELD
         return ReadableSpan(
             name=name,
             context=span.context,
-            parent=span.parent,
+            parent=None
+            if span.parent and span.parent.span_id == RUN_PARENT
+            else span.parent,
             resource=Resource(self.attributes(span.resource.attributes, SAFE_RESOURCE)),
             attributes=attributes,
             events=events,
@@ -153,9 +192,7 @@ class PrivacyRule:
             status=status,
             start_time=span.start_time,
             end_time=span.end_time,
-            instrumentation_scope=InstrumentationScope(scope.name, scope.version)
-            if scope
-            else None,
+            instrumentation_scope=self._scope(scope) if scope else None,
         )
 
 

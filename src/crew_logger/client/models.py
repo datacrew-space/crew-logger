@@ -232,7 +232,7 @@ class CorrelationManager:
 
     def generate_trace_id(self) -> str:
         """Generate a new trace ID"""
-        return str(uuid.uuid4())
+        return uuid.uuid4().hex
 
     def generate_request_id(self) -> str:
         """Generate a new request ID"""

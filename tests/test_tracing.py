@@ -25,6 +25,7 @@ from opentelemetry.context import Context
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import (
     SpanContext,
@@ -38,15 +39,14 @@ from crew_logger.events import EventSubject, Notification
 from crew_logger.tracing import (
     TracingConfig,
     TracingConfigError,
-    _RunIds,
     configure_tracing,
     trace_run,
     trace_step,
 )
-from crew_logger.tracing_langfuse import connect_langfuse
+from crew_logger.tracing_langfuse import LangfuseClientError
 
-SECRET = "MARKERsecretQUESTION"
-PICTURE = base64.b64encode(f"{SECRET} picture".encode() * 20).decode()
+PRIVATE = "MARKERsecretQUESTION"
+PICTURE = base64.b64encode(f"{PRIVATE} picture".encode() * 20).decode()
 
 
 class Service:
@@ -114,9 +114,11 @@ def fresh_context(monkeypatch):
         getattr(correlation_manager, name).set(None)
 
 
-def start(service: Service, **options: Any):
-    config = TracingConfig.langfuse(service.url, "pk", "sk", **options)
-    return configure_tracing(config, provider=TracerProvider(id_generator=_RunIds()))
+def start(service: Service, key: str = "", **options: Any):
+    """Tracing on a provider the application owns. Langfuse keeps one client for each key."""
+    key = key or f"pk-{uuid.uuid4().hex}"
+    config = TracingConfig.langfuse(service.url, key, "sk", **options)
+    return configure_tracing(config, provider=TracerProvider())
 
 
 def attributes(span: Any) -> dict[str, Any]:
@@ -177,8 +179,57 @@ def test_a_run_inside_a_request_keeps_the_requests_trace_id(service):
     with trace_run("run"):
         pass
     tracing.flush()
-    assert service.spans["run"].trace_id.hex() == request.replace("-", "")
-    assert correlation_manager.trace_id_var.get() == request
+    sent = service.spans["run"].trace_id.hex()
+    assert sent == request.replace("-", "")
+    after = correlation_manager.get_or_create_correlation()
+    assert after.trace_id == sent
+
+
+@pytest.mark.parametrize("in_request", [False, True])
+def test_what_is_logged_and_notified_about_a_failed_run_names_its_trace(
+    service, logger, lines, in_request
+):
+    tracing = start(service)
+    if in_request:
+        correlation_manager.start_request()
+        logger.info_sync("request started")
+    try:
+        with trace_run("run", session_id="c"):
+            raise RuntimeError
+    except RuntimeError:
+        logger.error_sync("turn failed")
+        sent = logger.emit_sync(
+            Notification(
+                type="run.failed",
+                tier="milestone",
+                subject=EventSubject(kind="run", id="1"),
+            )
+        )
+    tracing.flush()
+    trace_id = service.spans["run"].trace_id.hex()
+    assert {line["correlation"]["trace_id"] for line in lines()} == {trace_id}
+    assert sent.trace_url == f"https://traces.example/trace/{trace_id}"
+    assert sent.session_id == "c"
+    correlation_manager.request_id_var.set(None)
+    with trace_run("next"):
+        pass
+    tracing.flush()
+    assert service.spans["next"].trace_id.hex() != trace_id
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_a_run_inside_a_run_joins_its_trace_and_session(service, on):
+    tracing = start(service) if on else None
+    with trace_run("outer", session_id="c"):
+        outer = correlation_manager.get_or_create_correlation().trace_id
+        with trace_run("inner"):
+            inner = correlation_manager.get_or_create_correlation().trace_id
+            assert correlation_manager.session_id_var.get() == "c"
+    assert inner == outer
+    if tracing:
+        tracing.flush()
+        spans = service.spans
+        assert spans["inner"].parent_span_id == spans["outer"].span_id
 
 
 def test_two_runs_in_one_worker_are_two_traces(service):
@@ -308,8 +359,9 @@ def test_a_request_the_run_makes_in_process_is_not_part_of_the_run(service):
 
 
 def test_configuring_again_sends_each_step_once(service):
-    first = start(service)
-    config = TracingConfig.langfuse(service.url, "pk", "sk")
+    key = f"pk-{uuid.uuid4().hex}"
+    first = start(service, key)
+    config = TracingConfig.langfuse(service.url, key, "sk")
     second = configure_tracing(config, provider=first.provider)
     with trace_run("run"):
         pass
@@ -324,19 +376,19 @@ def own_steps() -> None:
     """Content in every place a span has, written by us and by someone else's library."""
     other = trace.get_current_span
     with pytest.raises(RuntimeError), trace_run("run", session_id="c") as run:
-        run.set_content(input=SECRET, output=SECRET)
-        run.set(stage="triage", note=SECRET)
+        run.set_content(input=PRIVATE, output=PRIVATE)
+        run.set(stage="triage", note=PRIVATE)
         span = other()
-        span.set_attribute("gen_ai.input.messages", SECRET)
-        span.set_attribute("gen_ai.request.model", f"{SECRET} is not a model name")
+        span.set_attribute("gen_ai.input.messages", PRIVATE)
+        span.set_attribute("gen_ai.request.model", f"{PRIVATE} is not a model name")
         span.set_attribute(
-            "langfuse.observation.usage_details", json.dumps({"input": 3, "x": SECRET})
+            "langfuse.observation.usage_details", json.dumps({"input": 3, "x": PRIVATE})
         )
-        span.add_event(SECRET, {"gen_ai.prompt": SECRET})
-        span.add_link(SpanContext(1, 1, False, TraceFlags(1)), {"why": SECRET})
-        with trace_step(f"please answer {SECRET} for me"):
+        span.add_event(PRIVATE, {"gen_ai.prompt": PRIVATE})
+        span.add_link(SpanContext(1, 1, False, TraceFlags(1)), {"why": PRIVATE})
+        with trace_step(f"please answer {PRIVATE} for me"):
             pass
-        raise RuntimeError(SECRET)
+        raise RuntimeError(PRIVATE)
 
 
 class State(TypedDict, total=False):
@@ -351,14 +403,14 @@ def lookup(query: str) -> str:
 
 
 def graph(fail: bool):
-    model = FakeListChatModel(responses=[f"answer {SECRET}"])
+    model = FakeListChatModel(responses=[f"answer {PRIVATE}"])
 
     def think(state: State) -> State:
         reply = model.invoke(state["messages"])
-        lookup.invoke({"query": SECRET})
+        lookup.invoke({"query": PRIVATE})
         correlation_manager.get_or_create_correlation()
         if fail:
-            raise RuntimeError(f"could not answer {SECRET}")
+            raise RuntimeError(f"could not answer {PRIVATE}")
         return {"answer": str(reply.content)}
 
     built = StateGraph(State)
@@ -373,11 +425,11 @@ def run_graph(key: str, *, fail: bool = False) -> None:
         "type": "image_url",
         "image_url": {"url": f"data:image/png;base64,{PICTURE}"},
     }
-    message = HumanMessage([{"type": "text", "text": SECRET}, picture])
+    message = HumanMessage([{"type": "text", "text": PRIVATE}, picture])
     config = {
         "callbacks": [CallbackHandler(public_key=key)],
         "run_name": "turn",
-        "metadata": {"langfuse_session_id": "c", "note": SECRET},
+        "metadata": {"langfuse_session_id": "c", "note": PRIVATE},
     }
     try:
         graph(fail).invoke({"messages": [message]}, config)
@@ -386,7 +438,7 @@ def run_graph(key: str, *, fail: bool = False) -> None:
 
 
 def leaked(service: Service) -> bool:
-    return SECRET in service.sent or PICTURE[:40] in service.sent
+    return PRIVATE in service.sent or PICTURE[:40] in service.sent
 
 
 def test_our_own_steps_leak_nothing(service):
@@ -405,14 +457,10 @@ def test_our_own_steps_leak_nothing(service):
 
 @pytest.mark.parametrize("fail", [False, True])
 def test_a_langgraph_run_through_langfuses_callback_leaks_nothing(service, fail):
-    tracing = start(service)
     key = f"pk-{uuid.uuid4().hex}"
-    client = connect_langfuse(
-        tracing, host=service.url, public_key=key, secret_key="sk"
-    )
+    tracing = start(service, key)
     with trace_run("run", session_id="c"):
         run_graph(key, fail=fail)
-    client.flush()
     tracing.flush()
     assert {"run", "turn", "think", "FakeListChatModel", "lookup"} <= set(service.spans)
     assert len({span.trace_id for span in service.spans.values()}) == 1
@@ -426,13 +474,77 @@ def test_the_leak_check_can_fail(service):
     client = Langfuse(
         base_url=service.url,
         public_key=key,
-        secret_key="sk",
+        secret_key=key,
         tracer_provider=TracerProvider(),
     )
     run_graph(key)
     client.flush()
     assert leaked(service)
     assert any("media" in path for path in service.paths)
+
+
+def test_a_langfuse_client_made_earlier_is_refused(service):
+    """Langfuse would keep that client and go on sending content with it."""
+    key = f"pk-{uuid.uuid4().hex}"
+    Langfuse(
+        base_url=service.url,
+        public_key=key,
+        secret_key=key,
+        tracer_provider=TracerProvider(),
+    )
+    with pytest.raises(LangfuseClientError):
+        start(service, key)
+
+
+def test_capture_cannot_be_turned_off_while_running(service):
+    """The client that uploads pictures keeps the setting it was made with."""
+    key = f"pk-{uuid.uuid4().hex}"
+    first = start(service, key, capture_content=True)
+    config = TracingConfig.langfuse(service.url, key, "sk")
+    with pytest.raises(LangfuseClientError):
+        configure_tracing(config, provider=first.provider)
+
+
+KEY_SHAPE = "-".join(["sk", "live", "made", "up", "value"])
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("stage", [*PRIVATE.split("s"), "wire", "money"]),
+        ("stage", KEY_SHAPE),
+        ("gen_ai.tool.name", "C:/Users/someone/payroll.xlsx"),
+        ("gen_ai.response.finish_reasons", PRIVATE.encode()),
+        ("gen_ai.response.finish_reasons", ["pay", "them", "all", "the", "money"]),
+        ("langfuse.observation.usage_details", json.dumps({"pay": 1, "them": 1})),
+    ],
+)
+def test_content_in_an_allowed_attribute_is_withheld(service, name, value):
+    tracing = start(service, allow=frozenset({"stage"}))
+    with trace_run("run") as run:
+        run.set(**{name: value})
+    tracing.flush()
+    assert attributes(service.spans["run"]).get(name) in (None, "{}")
+
+
+def test_the_resource_and_the_library_name_are_checked_too(service):
+    resource = Resource({"service.name": "shop", "process.command_line": PRIVATE})
+    config = TracingConfig.langfuse(service.url, f"pk-{uuid.uuid4().hex}", "sk")
+    tracing = configure_tracing(config, provider=TracerProvider(resource=resource))
+    library = tracing.provider.get_tracer(f"please {PRIVATE}", f"v {PRIVATE}")
+    with trace_run("run"), library.start_as_current_span(KEY_SHAPE):
+        pass
+    tracing.flush()
+    assert not leaked(service) and KEY_SHAPE not in service.sent
+    assert "shop" in service.sent and "[withheld]" in service.spans
+
+
+def test_captured_content_is_still_redacted_by_name(service):
+    tracing = start(service, capture_content=True)
+    with trace_run("run") as run:
+        run.set(api_key=PRIVATE, note="kept")
+    tracing.flush()
+    assert "kept" in service.sent and not leaked(service)
 
 
 def test_content_leaves_only_when_the_application_asks(service):

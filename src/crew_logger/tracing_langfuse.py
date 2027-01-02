@@ -1,39 +1,55 @@
 """PROTOTYPE of ADR 0001: let Langfuse's own framework callbacks join our traces.
 
-Needs ``langfuse`` installed by the application. Its client normally exports spans itself,
-past our privacy rule. Here it only creates them: our processor is the one that exports.
+Imported only when the application installed ``langfuse``. Its client normally exports spans
+itself, past our privacy rule. Here it only creates them: our processor is what exports.
 """
 
 import os
 
 from langfuse import Langfuse
-
-from .tracing import Tracing
+from langfuse._client.resource_manager import LangfuseResourceManager
+from opentelemetry.sdk.trace import TracerProvider
 
 MEDIA_SWITCH = "LANGFUSE_MEDIA_UPLOAD_ENABLED"
 
+_opened: dict[str, tuple[TracerProvider, bool]] = {}
 
-def connect_langfuse(
-    tracing: Tracing,
+
+class LangfuseClientError(RuntimeError):
+    """Langfuse already has a client that would send more than the configuration allows."""
+
+
+def connect(
+    provider: TracerProvider,
+    capture_content: bool,
     *,
-    host: str,
-    public_key: str | None = None,
-    secret_key: str | None = None,
-) -> Langfuse:
-    """Register a Langfuse client whose callbacks write into ``tracing``.
+    base_url: str,
+    public_key: str,
+    secret_key: str,
+) -> None:
+    """Open the one Langfuse client for this key, writing into ``provider``.
 
-    Without keys here, Langfuse reads its own from the environment.
+    Langfuse keeps the first client made for a key and ignores the settings of a later one,
+    so a client made elsewhere would go on exporting raw content. That is refused.
 
-    Langfuse uploads images and files it finds in a prompt through a separate API, while
-    the span is being written. No export rule sees that, so it is switched off here unless
-    the application captures content.
+    It also uploads images and files it finds in a prompt through a separate API, while the
+    span is being written. No export rule sees that, so it is off unless content is captured.
     """
-    if not tracing.rule.capture_content:
+    # Langfuse has no public way to ask whether a key already has a client.
+    if public_key in LangfuseResourceManager._instances:
+        if _opened.get(public_key) == (provider, capture_content):
+            return
+        raise LangfuseClientError(
+            "Langfuse already has a client for this key with other settings. Let"
+            " configure_tracing open it first, and restart to change what is captured"
+        )
+    if not capture_content:
         os.environ[MEDIA_SWITCH] = "false"
-    return Langfuse(
-        base_url=host,
+    Langfuse(
+        base_url=base_url,
         public_key=public_key,
         secret_key=secret_key,
-        tracer_provider=tracing.provider,
+        tracer_provider=provider,
         should_export_span=lambda _span: False,
     )
+    _opened[public_key] = (provider, capture_content)

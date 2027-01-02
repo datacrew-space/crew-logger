@@ -1,6 +1,6 @@
 """PROTOTYPE of ADR 0001: runs and steps of an agent, as OpenTelemetry spans.
 
-    tracing = configure_tracing(TracingConfig.from_environ())   # None when not configured
+    configure_tracing(TracingConfig.from_environ())   # does nothing when not configured
     with trace_run("answer-question", session_id=conversation_id):
         with trace_step("search", kind="tool"):
             ...
@@ -8,9 +8,12 @@
 Inside a run every log line and notification carries the run's trace id and the running
 step's span id, and an ``LLMCall`` is recorded as a step as well as a log line. Only spans
 that belong to a run are exported, each one through :mod:`crew_logger.trace_privacy`.
+When a run fails its ids stay set, so the ``except`` that reports it names its trace.
 """
 
 import base64
+import importlib
+import importlib.util
 import os
 import uuid
 from collections.abc import Iterator, Mapping
@@ -30,12 +33,19 @@ from opentelemetry.sdk.trace.export import (
     SimpleSpanProcessor,
     SpanExporter,
 )
-from opentelemetry.sdk.trace.id_generator import IdGenerator, RandomIdGenerator
-from opentelemetry.trace import Status, StatusCode, format_span_id, format_trace_id
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    SpanContext,
+    Status,
+    StatusCode,
+    TraceFlags,
+    format_span_id,
+    format_trace_id,
+)
 
 from . import trace_backend
 from .client.models import correlation_manager
-from .trace_privacy import PrivacyRule, PrivateExporter
+from .trace_privacy import RUN_PARENT, PrivacyRule, PrivateExporter
 
 Kind = Literal["agent", "chain", "tool", "llm", "retriever", "step"]
 _LANGFUSE_KIND = {"llm": "generation", "step": "span"}
@@ -54,7 +64,9 @@ class TracingConfig:
     capture_content: bool = False
     allow: frozenset[str] = frozenset()
     """Attribute names the application vouches for, such as ``stage``. Values must still be
-    numbers or identifiers."""
+    numbers or short identifiers."""
+    langfuse_client: Optional[Mapping[str, str]] = field(default=None, repr=False)
+    """How to open a Langfuse client, set by :meth:`langfuse`."""
 
     def __post_init__(self) -> None:
         parts = urlsplit(self.endpoint)
@@ -83,6 +95,11 @@ class TracingConfig:
                 "Authorization": f"Basic {basic}",
                 "x-langfuse-ingestion-version": "4",
             },
+            langfuse_client={
+                "base_url": host,
+                "public_key": public_key,
+                "secret_key": secret_key,
+            },
             **options,
         )
 
@@ -99,12 +116,12 @@ class TracingConfig:
         return cls.langfuse(*found, **options) if any(found) else None
 
 
-@dataclass
+@dataclass(frozen=True)
 class _Run:
-    """One run owns one trace, which its first span decides."""
+    """One run owns one trace."""
 
     session_id: Optional[str]
-    trace_id: Optional[int] = None
+    trace_id: int
 
     def owns(self, span: trace.Span) -> bool:
         """False for a span of another trace, such as a request a tool made in this process."""
@@ -123,22 +140,6 @@ def to_trace_id(value: Optional[str]) -> int:
     return number or uuid.uuid4().int
 
 
-class _RunIds(IdGenerator):
-    """Gives a run's first span the trace id that ``trace_run`` chose."""
-
-    def __init__(self) -> None:
-        self._random = RandomIdGenerator()
-
-    def generate_span_id(self) -> int:
-        return self._random.generate_span_id()
-
-    def generate_trace_id(self) -> int:
-        run = _run.get()
-        if run is None or run.trace_id is not None:
-            return self._random.generate_trace_id()
-        return to_trace_id(correlation_manager.trace_id_var.get())
-
-
 class _RunSpans(BatchSpanProcessor):
     """Exports the spans that start inside a run, each with the run's session id."""
 
@@ -152,8 +153,6 @@ class _RunSpans(BatchSpanProcessor):
         run = _run.get()
         if run is None or span.context is None or self._closed:
             return
-        if run.trace_id is None:
-            run.trace_id = span.context.trace_id
         if not run.owns(span):
             return
         self._ours.add(span.context.span_id)
@@ -180,7 +179,9 @@ def _ids(span: trace.Span) -> trace_backend.StepIds:
     return (
         format_trace_id(ids.trace_id),
         format_span_id(ids.span_id),
-        format_span_id(parent.span_id) if parent else None,
+        format_span_id(parent.span_id)
+        if parent and parent.span_id != RUN_PARENT
+        else None,
     )
 
 
@@ -221,12 +222,24 @@ class Tracing:
         self.rule = rule
         self._tracer = provider.get_tracer(_TRACER)
 
-    def start(self, name: str, kind: Kind, *, root: bool = False) -> trace.Span:
-        # A root ignores the span that is active now: it may belong to a request, which is
-        # not exported, and the run would then point at a parent nobody can open.
+    def start(
+        self, name: str, kind: Kind, *, trace_id: Optional[int] = None
+    ) -> trace.Span:
+        """A step under the running one, or the first step of the trace ``trace_id``.
+
+        OpenTelemetry takes a trace id only from a parent or from the provider, and the
+        provider may be the application's. So the first step gets a stand-in parent, which
+        the exporter removes.
+        """
+        first = None
+        if trace_id is not None:
+            context = SpanContext(
+                trace_id, RUN_PARENT, False, TraceFlags(TraceFlags.SAMPLED)
+            )
+            first = trace.set_span_in_context(NonRecordingSpan(context), Context())
         return self._tracer.start_span(
             name,
-            context=Context() if root else None,
+            context=first,
             attributes={"langfuse.observation.type": _LANGFUSE_KIND.get(kind, kind)},
         )
 
@@ -261,7 +274,8 @@ def configure_tracing(
     """Start sending traces, or do nothing when ``config`` is None.
 
     An application that already set an OpenTelemetry provider, or passes one, keeps it: this
-    adds one more destination. ``exporter`` replaces the HTTP exporter and sends at once (for tests).
+    adds one more destination. When Langfuse is installed its client is set up here too, so
+    its framework callbacks write into these traces. ``exporter`` replaces the HTTP exporter and sends at once (for tests).
     """
     global _tracing
     if _tracing:
@@ -280,9 +294,14 @@ def configure_tracing(
     else:
         provider = TracerProvider(
             resource=Resource.create({SERVICE_NAME: config.service_name}),
-            id_generator=_RunIds(),
         )
         trace.set_tracer_provider(provider)
+    if config.langfuse_client and importlib.util.find_spec("langfuse"):
+        # Imported here because Langfuse is the application's dependency, not ours. Without
+        # this, its callback would open a client of its own that exports everything.
+        importlib.import_module("crew_logger.tracing_langfuse").connect(
+            provider, config.capture_content, **config.langfuse_client
+        )
     processor = _RunSpans(PrivateExporter(target, rule), immediate=exporter is not None)
     provider.add_span_processor(processor)
     _tracing = Tracing(provider, rule, processor)
@@ -343,12 +362,17 @@ def _restore(var: ContextVar[Any], token: Token[Any]) -> None:
 @contextmanager
 def trace_step(name: str, *, kind: Kind = "step") -> Iterator[Step]:
     """One timed step of the running run. Outside a run, or with tracing off, it does nothing."""
+    with _step(name, kind) as step:
+        yield step
+
+
+@contextmanager
+def _step(name: str, kind: Kind, trace_id: Optional[int] = None) -> Iterator[Step]:
     tracing = _tracing if _run.get() is not None else None
     if tracing is None:
         yield Step(None, False)
         return
-    run = _run.get()
-    span = tracing.start(name, kind, root=run is not None and run.trace_id is None)
+    span = tracing.start(name, kind, trace_id=trace_id)
     # An exception's text can quote a prompt, so OpenTelemetry must not record it itself.
     with trace.use_span(
         span, end_on_exit=True, record_exception=False, set_status_on_exception=False
@@ -367,20 +391,31 @@ def trace_run(
 ) -> Iterator[Step]:
     """One run of an agent: a new trace, or part of the request's trace inside a request.
 
-    With tracing off the ids are still set, so the run's log lines share a trace id.
+    With tracing off the ids are still set, so the run's log lines share a trace id. In a
+    request, and after a failure, the trace id outlives the run: what is logged or notified
+    next is about this trace. The next run or request replaces it.
     """
     ids, outer = correlation_manager, _run.get()
     in_request = ids.request_id_var.get() and ids.trace_id_var.get()
-    trace_id = f"{to_trace_id(in_request or None):032x}"
-    session = session_id or ids.session_id_var.get()
-    tokens = [
-        (ids.trace_id_var, ids.trace_id_var.set(trace_id)),
+    trace_id = outer.trace_id if outer else to_trace_id(in_request or None)
+    session = (
+        session_id or (outer.session_id if outer else None) or ids.session_id_var.get()
+    )
+    run = _run.set(_Run(session, trace_id))
+    tokens: list[tuple[ContextVar[Any], Token[Any]]] = [
+        (ids.trace_id_var, ids.trace_id_var.set(format_trace_id(trace_id))),
         (ids.session_id_var, ids.session_id_var.set(session)),
-        (_run, _run.set(_Run(session, outer.trace_id if outer else None))),
     ]
+    keep_trace = bool(in_request)
     try:
-        with trace_step(name, kind=kind) as step:
+        with _step(name, kind, None if outer else trace_id) as step:
             yield step
+    except GeneratorExit:
+        raise
+    except BaseException:
+        keep_trace, tokens = True, tokens[:1]
+        raise
     finally:
-        for var, token in reversed(tokens):
+        _restore(_run, run)
+        for var, token in tokens[1:] if keep_trace else tokens:
             _restore(var, token)
