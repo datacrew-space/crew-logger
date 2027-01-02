@@ -10,7 +10,8 @@ git tag and a GitHub release; `.github/workflows/publish.yml` then uploads the P
 1. Pull requests are squash-merged to `main` with a Conventional Commits title.
 2. `.github/workflows/release.yml` runs on that push. It opens or updates one release PR that bumps the
    version and writes `CHANGELOG.md`.
-3. Merging the release PR creates the tag (`vX.Y.Z`) and the GitHub release.
+3. Merging the release PR creates the tag (`vX.Y.Z`) and the GitHub release, and starts `publish.yml` on
+   that tag.
 
 `fix:` bumps the patch version and `feat:` the minor version. Before 1.0 a breaking change (`feat!:`)
 bumps the minor version too (`bump-minor-pre-major`). `docs`, `chore`, `ci`, `test`, `style` and
@@ -24,10 +25,12 @@ tag, waits for `ci-ok` on that commit, checks that the tag is `v` plus the built
 PyPI trusted publishing (OIDC). No PyPI token is stored. While the repository variable
 `PYPI_PUBLISH_ENABLED` is not `true`, every job is skipped.
 
-It starts in one of two ways:
+It starts in one of three ways:
 
+- **The `start-publish` job of `release.yml`**, after release-please creates a release with the default
+  `GITHUB_TOKEN`. Such a release starts no workflow itself, which is why 2.0.1 was tagged but never uploaded.
 - **A GitHub release is published** by a person, or by release-please with `RELEASE_PLEASE_TOKEN` (below).
-  A release made with the default `GITHUB_TOKEN` starts **nothing**.
+  The `start-publish` job then does nothing.
 - **A manual run on the tag:** `gh workflow run publish.yml --ref vX.Y.Z`. A manual run on a branch only
   builds and checks the package; use it to rehearse a release.
 
@@ -90,7 +93,7 @@ already cover them), so nothing is listed twice or left behind.
 - Repository secret `RELEASE_PLEASE_TOKEN`: a fine-grained token limited to this repository with
   contents, pull requests and issues set to read and write. Without it the release PR is opened with
   the default token and starts no checks; close and reopen it to start them. Never merge past missing
-  checks. Without it the release also does not start the publish run.
+  checks.
 - Settings, Actions, General: allow GitHub Actions to create and approve pull requests.
 - Branch protection: require `ci-ok` and `title / title`.
 

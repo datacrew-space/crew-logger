@@ -1,6 +1,6 @@
 # Release by release-please: Conventional Commits on main decide the next version, a standing release
 # PR carries the bump and the changelog, and merging it creates the tag and the GitHub release.
-# That is all it does. Publishing to PyPI is a separate workflow, publish.yml. There is no deploy job.
+# It then starts publish.yml on the new tag; the upload to PyPI happens there. There is no deploy job.
 # See docs/releasing.md.
 #
 # Runner: this workflow runs only on pushes to main and manual runs, never on pull requests, so no
@@ -39,3 +39,25 @@ jobs:
       # Optional. A fine-grained token makes the release PR start the required checks. Unset, the
       # release PR is opened but runs no checks; see docs/releasing.md.
       token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+  # A release made with the default GITHUB_TOKEN starts no workflow, so publish.yml would never run.
+  # Starting a workflow by hand is the exception GitHub allows that token. With RELEASE_PLEASE_TOKEN set,
+  # the release starts publish.yml itself and this step is skipped, so nothing is published twice.
+  # publish.yml still waits for ci-ok on the tag, and does nothing while publishing is switched off.
+  start-publish:
+    needs: release
+    if: needs.release.outputs.release-created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN != '' }}
+    steps:
+      - name: Start publish.yml on the new tag
+        if: env.HAS_RELEASE_TOKEN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag-name }}
+        run: gh workflow run publish.yml --ref "$TAG"
