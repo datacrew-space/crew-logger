@@ -209,12 +209,39 @@ def test_what_is_logged_and_notified_about_a_failed_run_names_its_trace(
     trace_id = service.spans["run"].trace_id.hex()
     assert {line["correlation"]["trace_id"] for line in lines()} == {trace_id}
     assert sent.trace_url == f"https://traces.example/trace/{trace_id}"
-    assert sent.session_id == "c"
     correlation_manager.request_id_var.set(None)
     with trace_run("next"):
         pass
     tracing.flush()
     assert service.spans["next"].trace_id.hex() != trace_id
+
+
+def fail(name: str, session_id: str | None = None) -> None:
+    with pytest.raises(RuntimeError), trace_run(name, session_id=session_id):
+        raise RuntimeError
+
+
+def test_a_failed_runs_session_never_reaches_later_work(service):
+    """One worker serves many customers, so a session left behind would mix them."""
+    tracing = start(service)
+    fail("first", "customer-a")
+    assert correlation_manager.session_id_var.get() is None
+    fail("second")
+    with trace_run("outer", session_id="customer-b"):
+        fail("inner", "customer-c")
+        assert correlation_manager.session_id_var.get() == "customer-b"
+    tracing.flush()
+    assert "session.id" not in attributes(service.spans["second"])
+
+
+def test_a_request_after_a_failed_run_is_a_new_trace(service):
+    tracing = start(service)
+    fail("first", "customer-a")
+    correlation_manager.start_request()
+    with trace_run("second"):
+        pass
+    tracing.flush()
+    assert service.spans["first"].trace_id != service.spans["second"].trace_id
 
 
 @pytest.mark.parametrize("on", [False, True])
@@ -503,6 +530,12 @@ def test_capture_cannot_be_turned_off_while_running(service):
     config = TracingConfig.langfuse(service.url, key, "sk")
     with pytest.raises(LangfuseClientError):
         configure_tracing(config, provider=first.provider)
+    with trace_run("run"):
+        pass
+    first.flush()
+    assert set(service.spans) == {"run"}, (
+        "the refusal must leave the old set-up working"
+    )
 
 
 KEY_SHAPE = "-".join(["sk", "live", "made", "up", "value"])

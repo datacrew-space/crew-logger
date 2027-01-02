@@ -229,6 +229,10 @@ class CorrelationManager:
         )
         # Track last span_id per trace_id for proper parent span relationships
         self._trace_span_history: Dict[str, Optional[str]] = {}
+        # The trace id a failed run left behind for whoever reports it. Not a request's.
+        self.failed_trace_id_var: ContextVar[Optional[str]] = ContextVar(
+            "failed_trace_id", default=None
+        )
 
     def generate_trace_id(self) -> str:
         """Generate a new trace ID"""
@@ -303,6 +307,8 @@ class CorrelationManager:
         # Use existing trace_id if available, otherwise generate new one
         # Only generate new trace_id if we don't have one in context AND no parent provided
         current_trace_id = self.trace_id_var.get()
+        if current_trace_id == self.failed_trace_id_var.get():
+            current_trace_id = None
         trace_id = parent_trace_id or current_trace_id or self.generate_trace_id()
 
         request_id = self.generate_request_id()

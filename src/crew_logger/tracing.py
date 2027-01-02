@@ -8,11 +8,10 @@
 Inside a run every log line and notification carries the run's trace id and the running
 step's span id, and an ``LLMCall`` is recorded as a step as well as a log line. Only spans
 that belong to a run are exported, each one through :mod:`crew_logger.trace_privacy`.
-When a run fails its ids stay set, so the ``except`` that reports it names its trace.
+When a run fails its trace id stays set, so the ``except`` that reports it names its trace.
 """
 
 import base64
-import importlib
 import importlib.util
 import os
 import uuid
@@ -46,6 +45,11 @@ from opentelemetry.trace import (
 from . import trace_backend
 from .client.models import correlation_manager
 from .trace_privacy import RUN_PARENT, PrivacyRule, PrivateExporter
+
+# Langfuse is the application's dependency, not ours.
+HAS_LANGFUSE = importlib.util.find_spec("langfuse") is not None
+if HAS_LANGFUSE:
+    from . import tracing_langfuse
 
 Kind = Literal["agent", "chain", "tool", "llm", "retriever", "step"]
 _LANGFUSE_KIND = {"llm": "generation", "step": "span"}
@@ -275,12 +279,13 @@ def configure_tracing(
 
     An application that already set an OpenTelemetry provider, or passes one, keeps it: this
     adds one more destination. When Langfuse is installed its client is set up here too, so
-    its framework callbacks write into these traces. ``exporter`` replaces the HTTP exporter and sends at once (for tests).
+    its framework callbacks write into these traces. ``exporter`` replaces the HTTP
+    exporter and sends at once (for tests).
     """
     global _tracing
-    if _tracing:
-        _tracing.close()
     if config is None:
+        if _tracing:
+            _tracing.close()
         _tracing = None
         trace_backend.set_backend(None)
         return None
@@ -296,12 +301,14 @@ def configure_tracing(
             resource=Resource.create({SERVICE_NAME: config.service_name}),
         )
         trace.set_tracer_provider(provider)
-    if config.langfuse_client and importlib.util.find_spec("langfuse"):
-        # Imported here because Langfuse is the application's dependency, not ours. Without
-        # this, its callback would open a client of its own that exports everything.
-        importlib.import_module("crew_logger.tracing_langfuse").connect(
+    if config.langfuse_client and HAS_LANGFUSE:
+        # Without this, its callback would open a client of its own that exports everything.
+        tracing_langfuse.connect(
             provider, config.capture_content, **config.langfuse_client
         )
+    # Only now, so that a refusal above leaves the running set-up as it was.
+    if _tracing:
+        _tracing.close()
     processor = _RunSpans(PrivateExporter(target, rule), immediate=exporter is not None)
     provider.add_span_processor(processor)
     _tracing = Tracing(provider, rule, processor)
@@ -393,7 +400,8 @@ def trace_run(
 
     With tracing off the ids are still set, so the run's log lines share a trace id. In a
     request, and after a failure, the trace id outlives the run: what is logged or notified
-    next is about this trace. The next run or request replaces it.
+    next is about this trace. The next run or request replaces it. The session id never
+    outlives the run, because the worker's next job may be another customer's.
     """
     ids, outer = correlation_manager, _run.get()
     in_request = ids.request_id_var.get() and ids.trace_id_var.get()
@@ -413,7 +421,9 @@ def trace_run(
     except GeneratorExit:
         raise
     except BaseException:
-        keep_trace, tokens = True, tokens[:1]
+        if not outer and not in_request:
+            keep_trace = True
+            ids.failed_trace_id_var.set(format_trace_id(trace_id))
         raise
     finally:
         _restore(_run, run)
