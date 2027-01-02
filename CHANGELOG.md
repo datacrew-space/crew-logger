@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.0.0](https://github.com/datacrew-space/crew-logger/compare/v2.1.0...v3.0.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tracing:** add optional agent tracing (ADR 0001) ([#55](https://github.com/datacrew-space/crew-logger/issues/55))
+* the `langsmith` extra, LangSmithLogConfig, LangSmithHandler, create_langsmith_config, create_console_langsmith_config and create_console_file_langsmith_config are removed with no replacement. Stay on crew-logger<3 if you need them. See "Migrating from 2.x" in the README.
+
+### Features
+
+* remove the LangSmith handler and extra ([#48](https://github.com/datacrew-space/crew-logger/issues/48)) ([8273a01](https://github.com/datacrew-space/crew-logger/commit/8273a01ed65c40e0c0eb4dd05e9c613806c1daa2))
+* send a Notification to a Slack channel ([#56](https://github.com/datacrew-space/crew-logger/issues/56)) ([2169200](https://github.com/datacrew-space/crew-logger/commit/216920091c93db88625970fe00e2f6b56d6e0f81)), closes [#47](https://github.com/datacrew-space/crew-logger/issues/47)
+* send a recorded Notification to a Destination ([#52](https://github.com/datacrew-space/crew-logger/issues/52)) ([2a550f9](https://github.com/datacrew-space/crew-logger/commit/2a550f929625a5dff88bd059ce4d6a479473933f))
+* **tracing:** add optional agent tracing (ADR 0001) ([#55](https://github.com/datacrew-space/crew-logger/issues/55)) ([3a47865](https://github.com/datacrew-space/crew-logger/commit/3a47865e183bfe7303044d8563bfd438ae625fe9))
+
+
+### Documentation
+
+* propose optional agent tracing (ADR 0001) ([#50](https://github.com/datacrew-space/crew-logger/issues/50)) ([92a968a](https://github.com/datacrew-space/crew-logger/commit/92a968aec190312c0e3208a1679e0b15e053d2ed))
+
 ## [2.1.0](https://github.com/datacrew-space/crew-logger/compare/v2.0.1...v2.1.0) (2027-01-02)
 
 

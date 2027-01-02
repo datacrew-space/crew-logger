@@ -100,7 +100,7 @@ from .safe import safe_log_config
 from .slack import SlackDestination
 from .utils import extract_entity_from_args
 
-__version__ = "2.1.0"
+__version__ = "3.0.0"
 
 __all__ = [
     "OPERATOR_ORGANIZATION",
