@@ -100,9 +100,10 @@ repos:
   - repo: local
     hooks:
       # The hook above with the project's environment active. CI starts pre-commit from an isolated one.
+      # --extra: the docs import the router, which needs it.
       - id: docs-python-imports-in-env
         name: docs-python-imports (in the project's environment)
-        entry: uv run --frozen --no-dev --with pre-commit pre-commit run docs-python-imports --hook-stage manual --all-files
+        entry: uv run --frozen --no-dev --extra fastapi --with pre-commit pre-commit run docs-python-imports --hook-stage manual --all-files
         language: system
         files: '(\.md|^src/.*\.py)$'
         pass_filenames: false

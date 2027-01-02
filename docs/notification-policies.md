@@ -103,7 +103,7 @@ All of these are `NotificationPolicyError`.
 
 | Error | Raised when |
 |-------|-------------|
-| `PolicyConfigError` | a setting or the path is not valid |
+| `PolicyConfigError` | a setting or the path is not valid, or `notification_router` got no dependency |
 | `NaiveDatetimeError` | a datetime has no time zone |
 | `NotPausableError` | `pause` or `resume` of a key that is always sent |
 | `UnknownPolicyKeyError` | `pause` or `resume` of a key that matches no policy (a `NotPausableError`) |
@@ -128,10 +128,71 @@ missing folder, and a file that is not a record of this version.
 The wait and the pause of a key are read separately, so a damaged wait does not hide a pause. `status` leaves
 out a stored row that it cannot read, and logs its key.
 
+## HTTP API
+
+A router to mount on your own server, behind your own authentication. It needs FastAPI:
+
+```bash
+pip install "crew-logger[fastapi]"
+```
+
+```python
+from typing import Annotated
+
+from fastapi import FastAPI, Header, HTTPException
+
+from crew_logger import NotificationPolicies
+from crew_logger.notification_api import notification_router
+
+policies = NotificationPolicies.from_mapping(
+    {"disk.full": {"kind": "limit", "minutes": 15}}, path="notifications.db"
+)
+
+
+def current_user(x_api_key: Annotated[str, Header()] = "") -> str:
+    """Your authentication: raise to refuse, else return the caller's name."""
+    name = {"change-me": "sam"}.get(x_api_key)  # a stand-in for your own check
+    if name is None:
+        raise HTTPException(401, "not signed in")
+    return name
+
+
+app = FastAPI()
+app.include_router(notification_router(policies, authenticate=current_user))
+```
+
+| Route | Does | Answers |
+|-------|------|---------|
+| `GET /notifications` | the status list, as `status` returns it | 200 |
+| `PUT /notifications/{key}/pause` | pauses the key; body `minutes` or `until`, and `reason` | 200 with the saved pause |
+| `DELETE /notifications/{key}/pause` | resumes the key now | 204 |
+
+`authenticate` is required. It is the only source of the name recorded with a pause, and a result that is
+not a non-blank string is refused with 401. Every caller it lets through may use all three routes.
+
+`until` is an ISO 8601 time with a zone, and `minutes` a number above 0. A pause longer than the longest
+allowed is cut to it. Percent-encode the key in the URL; it may contain `/`.
+
+| Status | When |
+|--------|------|
+| 401 | `authenticate` gave no name; your dependency chooses its own refusals |
+| 404 | the key matches no policy |
+| 409 | the key is `always` |
+| 422 | the body is not valid, or the pause would not end after now; the answer does not repeat the request |
+| 503 | the record could not be used, so nothing was saved |
+
+The routes run on FastAPI's thread pool, so the record does not block the event loop. `crew_logger` itself
+does not import FastAPI.
+
 ## Secrets
 
 `by` and `reason` are redacted before they are stored, then cut to 100 and 500 characters. Redaction is
 [by name](../SECURITY.md): `api_key=...` is hidden, also when the value is quoted, and so are the user and
 password of a URL. A secret in ordinary prose (`api_key: ...`, `api_key = ...` with spaces, `--password ...`,
-JSON inside a sentence, or the bare value) is not, and an unquoted value ends at the first space. Keys are stored as given, because they have to match, and are redacted the same way in
-status, results, errors and log lines. Do not put secrets in keys.
+JSON inside a sentence, or the bare value) is not, and an unquoted value ends at the first space. Keys are stored as written, because they have to match, so a key must not hold a secret.
+They are redacted the same way in status, results, errors and log lines, but the router takes a key from
+the URL, which your server's access log records.
+
+Redaction reads at most about 4,000 characters of `by`, `reason` or a key shown in a message or a status, so
+that crafted text cannot stall a caller. A longer text is cut at a space and ends in `[REDACTED]`. It is
+replaced by `[REDACTED]` altogether when it has no space to cut at, or starts like JSON or a URL.

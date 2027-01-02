@@ -44,8 +44,12 @@ langsmith = [
 llm = [
     "httpx>=0.24",
 ]
+fastapi = [
+    "fastapi>=0.115",
+    "pydantic>=2",
+]
 all = [
-    "crew-logger[dev,datadog,langsmith,llm]",
+    "crew-logger[dev,datadog,langsmith,llm,fastapi]",
 ]
 
 [dependency-groups]
@@ -54,6 +58,7 @@ dev = [
     "pytest",
     "ruff==0.17.6",
     "httpx>=0.24",
+    "fastapi>=0.115",
 ]
 
 [project.urls]
