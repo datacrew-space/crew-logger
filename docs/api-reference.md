@@ -889,6 +889,11 @@ Behaviour and examples: [notification-policies.md](./notification-policies.md). 
 - `NotificationDecision(send, until, reason)`: returned by `decide`.
 - `NotificationPause(key, until, by, reason)`: returned by `pause`.
 - `NotificationStatus(key, kind, last_sent, next_allowed, pause)`: `status` returns a tuple of these.
+- `crew_logger.notification_api.notification_router(policies, *, authenticate)`: a FastAPI router with
+  `GET /notifications` and `PUT`/`DELETE /notifications/{key}/pause` (needs the `fastapi` extra; not exported
+  from `crew_logger`). `authenticate` is a dependency that returns the caller's name:
+  `app.include_router(notification_router(policies, authenticate=current_user))`.
+  See [the HTTP API](./notification-policies.md#http-api).
 - `NotificationPolicyError` is the base of `PolicyConfigError`, `NaiveDatetimeError`, `NotPausableError`,
   `PauseEndError` and `PolicyStoreError`. `UnknownPolicyKeyError` is a `NotPausableError`.
 

@@ -20,7 +20,7 @@ class NotificationPolicyError(LoggingError):
 
 
 class PolicyConfigError(NotificationPolicyError):
-    """A policy mapping or one of its settings is not valid"""
+    """A policy mapping, one of its settings or the router's set-up is not valid"""
 
 
 class NaiveDatetimeError(NotificationPolicyError):
