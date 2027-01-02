@@ -4,8 +4,8 @@ from ...client.models import LogEntry
 from .base import CloudHandler
 
 _NOT_IMPLEMENTED_MSG = (
-    "GCP Logging is not implemented yet. Configure a console, file, Datadog, or "
-    "LangSmith handler instead, or contribute an implementation."
+    "GCP Logging is not implemented yet. Configure a console, file or Datadog "
+    "handler instead, or contribute an implementation."
 )
 
 

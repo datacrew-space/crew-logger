@@ -23,7 +23,7 @@ class CloudHandler(LogHandler):
         try:
             return await self._send_to_cloud(entries)
         # Deliberate boundary translation: subclasses wrap third-party SDKs
-        # (datadog, langsmith) whose exception types are not ours to enumerate.
+        # (datadog) whose exception types are not ours to enumerate.
         except Exception as e:
             raise LogWriteError(f"Error sending logs to cloud provider: {e}") from e
 

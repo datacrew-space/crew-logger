@@ -21,9 +21,6 @@ pip install crew-logger
 # With Datadog support
 pip install "crew-logger[datadog]"
 
-# With LangSmith support
-pip install "crew-logger[langsmith]"
-
 # With development tools
 pip install "crew-logger[dev]"
 
