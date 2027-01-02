@@ -21,11 +21,17 @@ from langfuse import Langfuse
 from langfuse.langchain import CallbackHandler
 from langgraph.graph import END, START, StateGraph
 from opentelemetry import trace
+from opentelemetry.context import Context
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.trace import SpanContext, TraceFlags
+from opentelemetry.trace import (
+    SpanContext,
+    TraceFlags,
+    format_span_id,
+    format_trace_id,
+)
 
 from crew_logger import ConsoleLogConfig, CrewLogger, LLMCall, correlation_manager
 from crew_logger.events import EventSubject, Notification
@@ -273,6 +279,42 @@ def test_half_a_configuration_refuses_to_start():
     assert TracingConfig.from_environ({}) is None
     with pytest.raises(TracingConfigError):
         TracingConfig.from_environ({"LANGFUSE_PUBLIC_KEY": "pk"})
+
+
+def test_a_run_has_no_unsent_parent(service):
+    """The request's own span is not exported, so the run must not point at it."""
+    tracing = start(service)
+    web = tracing.provider.get_tracer("web")
+    with web.start_as_current_span("POST"), trace_run("run"), trace_step("step"):
+        pass
+    tracing.flush()
+    spans = service.spans
+    assert set(spans) == {"run", "step"}
+    assert spans["run"].parent_span_id == b""
+    assert spans["step"].parent_span_id == spans["run"].span_id
+
+
+def test_a_request_the_run_makes_in_process_is_not_part_of_the_run(service):
+    tracing = start(service)
+    web = tracing.provider.get_tracer("web")
+    request = web.start_as_current_span("POST /tool", context=Context())
+    with trace_run("run"), request as span:
+        inner = span.get_span_context()
+        line = correlation_manager.get_or_create_correlation()
+        assert line.span_id != format_span_id(inner.span_id)
+    tracing.flush()
+    assert set(service.spans) == {"run"}
+    assert service.spans["run"].trace_id.hex() != format_trace_id(inner.trace_id)
+
+
+def test_configuring_again_sends_each_step_once(service):
+    first = start(service)
+    config = TracingConfig.langfuse(service.url, "pk", "sk")
+    second = configure_tracing(config, provider=first.provider)
+    with trace_run("run"):
+        pass
+    second.flush()
+    assert len(service.requests) == 1
 
 
 # --- nothing private leaves ---------------------------------------------------------------

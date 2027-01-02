@@ -14,9 +14,15 @@ MEDIA_SWITCH = "LANGFUSE_MEDIA_UPLOAD_ENABLED"
 
 
 def connect_langfuse(
-    tracing: Tracing, *, host: str, public_key: str, secret_key: str
+    tracing: Tracing,
+    *,
+    host: str,
+    public_key: str | None = None,
+    secret_key: str | None = None,
 ) -> Langfuse:
     """Register a Langfuse client whose callbacks write into ``tracing``.
+
+    Without keys here, Langfuse reads its own from the environment.
 
     Langfuse uploads images and files it finds in a prompt through a separate API, while
     the span is being written. No export rule sees that, so it is switched off here unless

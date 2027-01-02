@@ -99,9 +99,16 @@ class TracingConfig:
         return cls.langfuse(*found, **options) if any(found) else None
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Run:
+    """One run owns one trace, which its first span decides."""
+
     session_id: Optional[str]
+    trace_id: Optional[int] = None
+
+    def owns(self, span: trace.Span) -> bool:
+        """False for a span of another trace, such as a request a tool made in this process."""
+        return span.get_span_context().trace_id == self.trace_id
 
 
 _run: ContextVar[Optional[_Run]] = ContextVar("crew_logger_run", default=None)
@@ -126,7 +133,8 @@ class _RunIds(IdGenerator):
         return self._random.generate_span_id()
 
     def generate_trace_id(self) -> int:
-        if _run.get() is None:
+        run = _run.get()
+        if run is None or run.trace_id is not None:
             return self._random.generate_trace_id()
         return to_trace_id(correlation_manager.trace_id_var.get())
 
@@ -138,15 +146,26 @@ class _RunSpans(BatchSpanProcessor):
         super().__init__(exporter)
         self._now = SimpleSpanProcessor(exporter) if immediate else None
         self._ours: set[int] = set()
+        self._closed = False
 
     def on_start(self, span: Span, parent_context: Optional[Context] = None) -> None:
         run = _run.get()
-        if run is None or span.context is None:
+        if run is None or span.context is None or self._closed:
+            return
+        if run.trace_id is None:
+            run.trace_id = span.context.trace_id
+        if not run.owns(span):
             return
         self._ours.add(span.context.span_id)
         if run.session_id:
             span.set_attribute("session.id", run.session_id)
         super().on_start(span, parent_context)
+
+    def close(self) -> None:
+        """Send what is waiting and take no more. OpenTelemetry cannot remove a processor."""
+        self._closed = True
+        self.force_flush(5_000)
+        self.shutdown()
 
     def on_end(self, span: ReadableSpan) -> None:
         if span.context is None or span.context.span_id not in self._ours:
@@ -194,32 +213,40 @@ class _ModelStep:
 class Tracing:
     """A configured destination. ``provider`` is there for frameworks that want to join in."""
 
-    def __init__(self, provider: TracerProvider, rule: PrivacyRule) -> None:
+    def __init__(
+        self, provider: TracerProvider, rule: PrivacyRule, processor: _RunSpans
+    ) -> None:
         self.provider = provider
+        self._processor = processor
         self.rule = rule
         self._tracer = provider.get_tracer(_TRACER)
 
-    def start(self, name: str, kind: Kind) -> trace.Span:
+    def start(self, name: str, kind: Kind, *, root: bool = False) -> trace.Span:
+        # A root ignores the span that is active now: it may belong to a request, which is
+        # not exported, and the run would then point at a parent nobody can open.
         return self._tracer.start_span(
             name,
+            context=Context() if root else None,
             attributes={"langfuse.observation.type": _LANGFUSE_KIND.get(kind, kind)},
         )
 
     # -- trace_backend.TraceBackend --------------------------------------------------
 
     def current_ids(self) -> Optional[trace_backend.StepIds]:
-        span = trace.get_current_span()
-        if _run.get() is None or not span.get_span_context().is_valid:
-            return None
-        return _ids(span)
+        run, span = _run.get(), trace.get_current_span()
+        return _ids(span) if run and run.owns(span) else None
 
     def start_model_step(self, endpoint: str) -> Optional[_ModelStep]:
-        if _run.get() is None:
+        run = _run.get()
+        if run is None or not run.owns(trace.get_current_span()):
             return None
         return _ModelStep(self.start(endpoint, "llm"))
 
     def flush(self, timeout_millis: int = 5_000) -> bool:
         return self.provider.force_flush(timeout_millis)
+
+    def close(self) -> None:
+        self._processor.close()
 
 
 _tracing: Optional[Tracing] = None
@@ -237,6 +264,8 @@ def configure_tracing(
     adds one more destination. ``exporter`` replaces the HTTP exporter and sends at once (for tests).
     """
     global _tracing
+    if _tracing:
+        _tracing.close()
     if config is None:
         _tracing = None
         trace_backend.set_backend(None)
@@ -254,10 +283,9 @@ def configure_tracing(
             id_generator=_RunIds(),
         )
         trace.set_tracer_provider(provider)
-    provider.add_span_processor(
-        _RunSpans(PrivateExporter(target, rule), immediate=exporter is not None)
-    )
-    _tracing = Tracing(provider, rule)
+    processor = _RunSpans(PrivateExporter(target, rule), immediate=exporter is not None)
+    provider.add_span_processor(processor)
+    _tracing = Tracing(provider, rule, processor)
     trace_backend.set_backend(_tracing)
     return _tracing
 
@@ -319,7 +347,8 @@ def trace_step(name: str, *, kind: Kind = "step") -> Iterator[Step]:
     if tracing is None:
         yield Step(None, False)
         return
-    span = tracing.start(name, kind)
+    run = _run.get()
+    span = tracing.start(name, kind, root=run is not None and run.trace_id is None)
     # An exception's text can quote a prompt, so OpenTelemetry must not record it itself.
     with trace.use_span(
         span, end_on_exit=True, record_exception=False, set_status_on_exception=False
@@ -340,14 +369,14 @@ def trace_run(
 
     With tracing off the ids are still set, so the run's log lines share a trace id.
     """
-    ids = correlation_manager
+    ids, outer = correlation_manager, _run.get()
     in_request = ids.request_id_var.get() and ids.trace_id_var.get()
     trace_id = f"{to_trace_id(in_request or None):032x}"
     session = session_id or ids.session_id_var.get()
     tokens = [
         (ids.trace_id_var, ids.trace_id_var.set(trace_id)),
         (ids.session_id_var, ids.session_id_var.set(session)),
-        (_run, _run.set(_Run(session))),
+        (_run, _run.set(_Run(session, outer.trace_id if outer else None))),
     ]
     try:
         with trace_step(name, kind=kind) as step:
