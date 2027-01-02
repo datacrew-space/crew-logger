@@ -45,8 +45,12 @@ fastapi = [
     "fastapi>=0.115",
     "pydantic>=2",
 ]
+tracing = [
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+]
 all = [
-    "crew-logger[dev,datadog,llm,fastapi]",
+    "crew-logger[dev,datadog,llm,fastapi,tracing]",
 ]
 
 [dependency-groups]
@@ -56,6 +60,11 @@ dev = [
     "ruff==0.17.6",
     "httpx>=0.24",
     "fastapi>=0.115",
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "langfuse>=5",
+    "langchain-core>=1",
+    "langgraph>=1",
 ]
 
 [project.urls]

@@ -43,8 +43,9 @@ import re
 import time
 from typing import Any, AsyncIterator, Dict, Mapping, Optional
 
+from . import trace_backend
 from .client.enums import LogLevel
-from .client.models import HTTPDetails, correlation_manager
+from .client.models import Correlation, HTTPDetails, correlation_manager
 from .logger import get_logger
 from .safe import strip_url
 
@@ -396,6 +397,7 @@ class LLMCall:
         if isinstance(stream, bool):
             self._fields["stream"] = stream
         self.set_resolved(backend=backend)
+        self._step = trace_backend.start_model_step(endpoint)
 
     # -- observations ---------------------------------------------------------
 
@@ -503,6 +505,7 @@ class LLMCall:
             "duration_ms": self._elapsed_ms(),
             "metadata": {"llm": llm},
         }
+        self._end_step(llm, context)
         if self._conversation_id:
             context["session_id"] = self._conversation_id
         if self._url or status_code is not None:
@@ -515,6 +518,12 @@ class LLMCall:
             else f"llm {self._endpoint} completed"
         )
         return {"level": level, "message": message, "context": context}
+
+    def _end_step(self, llm: Dict[str, Any], context: Dict[str, Any]) -> None:
+        """Record the same facts on the trace's step, and give the log line its ids."""
+        if self._step:
+            self._step.finish(llm, llm.get("error_type") or llm.get("error_class"))
+            context["correlation"] = Correlation(*self._step.ids)
 
     async def finish(
         self,
