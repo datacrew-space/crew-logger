@@ -31,19 +31,30 @@ _PASSED_THROUGH = (KeyboardInterrupt, asyncio.CancelledError)
 class _Caught:
     """Runs the app's code and keeps only the type name of what it raised.
 
+    Of a ``DeliveryError`` it also keeps ``code`` and ``retry_after``.
+
     A context manager, so that the exception and its text, which can hold a credential, are
     dropped: an error raised after the block has neither as its cause or context.
     """
 
     failure: Optional[str] = None
+    code: Optional[str] = None
+    retry_after: Optional[float] = None
 
     def __enter__(self) -> "_Caught":
         return self
 
-    def __exit__(self, kind: Optional[type[BaseException]], *_: object) -> bool:
+    def __exit__(
+        self,
+        kind: Optional[type[BaseException]],
+        error: Optional[BaseException],
+        _: object,
+    ) -> bool:
         if kind is None or issubclass(kind, _PASSED_THROUGH):
             return False
         self.failure = kind.__name__
+        if isinstance(error, DeliveryError):
+            self.code, self.retry_after = error.code, error.retry_after
         return True
 
 
@@ -182,7 +193,8 @@ class Delivery:
             NotANotificationError: ``notification`` is not a Notification.
             NotRecordedError: ``is_recorded`` did not return True, or raised.
             DeliveryError: The link could not be built, or ``send`` raised. The error names
-                types only, because the text of the cause can hold a credential.
+                types only, because the text of the cause can hold a credential. It keeps
+                ``code`` and ``retry_after`` of a ``DeliveryError`` that ``send`` raised.
         """
         if not isinstance(notification, Notification):
             raise NotANotificationError("only a Notification can be delivered")
@@ -192,7 +204,11 @@ class Delivery:
             destination.send(message)
         if sending.failure:
             name = type(destination).__name__
-            raise DeliveryError(f"{name} did not send: {sending.failure}")
+            raise DeliveryError(
+                f"{name} did not send: {sending.failure}",
+                code=sending.code,
+                retry_after=sending.retry_after,
+            )
 
     def _require_recorded(self, event_id: str) -> None:
         recorded = False

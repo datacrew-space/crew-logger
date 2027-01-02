@@ -908,4 +908,5 @@ Behaviour and examples: [notification-policies.md](./notification-policies.md). 
 
 `Delivery(event_url=..., is_recorded=...).deliver(notification, destination)` sends a recorded Notification.
 `Destination`, `Message`, `DeliveryError`, `DeliveryConfigError`, `NotRecordedError` and `NotANotificationError`
-are exported from `crew_logger`. See [delivery.md](delivery.md).
+are exported from `crew_logger`. A `DeliveryError` from a failed send has `code` and `retry_after`.
+`SlackDestination(channel, token)` is the Destination for a Slack channel. See [delivery.md](delivery.md).
