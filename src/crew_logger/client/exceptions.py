@@ -15,6 +15,34 @@ class LogWriteError(LoggingError):
     """Exception for log write errors"""
 
 
+class NotificationPolicyError(LoggingError):
+    """Base exception for notification repeat policies"""
+
+
+class PolicyConfigError(NotificationPolicyError):
+    """A policy mapping or one of its settings is not valid"""
+
+
+class NaiveDatetimeError(NotificationPolicyError):
+    """A datetime without a time zone was given"""
+
+
+class NotPausableError(NotificationPolicyError):
+    """The key is `always` or matches no policy, so it cannot be paused or resumed"""
+
+
+class UnknownPolicyKeyError(NotPausableError):
+    """The key matches no configured policy"""
+
+
+class PauseEndError(NotificationPolicyError):
+    """A pause was asked to end at or before the present"""
+
+
+class PolicyStoreError(NotificationPolicyError):
+    """The notification record could not be read or written"""
+
+
 class LogEventError(LoggingError):
     """Something that is not an Event was emitted"""
 
