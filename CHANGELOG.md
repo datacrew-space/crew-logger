@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.1.0](https://github.com/datacrew-space/crew-logger/compare/v2.0.1...v2.1.0) (2027-01-02)
+
+
+### Features
+
+* **events:** add Event, Log, Notification and NotificationLog ([#35](https://github.com/datacrew-space/crew-logger/issues/35)) ([77adfa0](https://github.com/datacrew-space/crew-logger/commit/77adfa0a876c8f499b6722699d6bf804cc107e0d))
+* pause API router for notification policies ([#41](https://github.com/datacrew-space/crew-logger/issues/41)) ([149e7f3](https://github.com/datacrew-space/crew-logger/commit/149e7f3f0f9b33f8774aa2634c0cb3fc6a6206ae))
+* repeat policies for notifications ([#37](https://github.com/datacrew-space/crew-logger/issues/37)) ([dd83156](https://github.com/datacrew-space/crew-logger/commit/dd8315661f07bcbe9a770fa9d39c47e2a80362f1))
+* say that a notification condition is over without ending its pause ([#43](https://github.com/datacrew-space/crew-logger/issues/43)) ([48fc9b2](https://github.com/datacrew-space/crew-logger/commit/48fc9b2ef57fe1bf0bdf5282941331398504b1b7))
+
 ## [2.0.1](https://github.com/datacrew-space/crew-logger/compare/v2.0.0...v2.0.1) (2026-12-29)
 
 
