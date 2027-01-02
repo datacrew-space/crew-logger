@@ -5,7 +5,7 @@
 
 Structured, async-first logging for Python services. You log a message plus named fields; crew-logger
 adds a timestamp, level, trace ids and the app name, hides secrets by name, and writes one JSON (or
-text) record to the places you choose: the console, a file, an HTTP endpoint, Datadog, LangSmith, or a
+text) record to the places you choose: the console, a file, an HTTP endpoint, Datadog, or a
 handler you write in twenty lines.
 
 **Who it is for:** teams that run Python services (APIs, workers, agents) and want every log line to be
@@ -27,7 +27,6 @@ bridge), and not a log server. The distribution name is `crew-logger` and the im
 pip install crew-logger                 # or: uv add crew-logger
 pip install "crew-logger[llm]"          # optional: httpx transport for LLM call logging
 pip install "crew-logger[datadog]"      # optional: Datadog handler
-pip install "crew-logger[langsmith]"    # optional: LangSmith handler
 ```
 
 The distribution name is `crew-logger`. The old distribution name `cl` is gone (see
@@ -80,7 +79,7 @@ Things to know on day one:
   building a long message string.
 - What a call guarantees when it returns (details in [Usage](https://github.com/datacrew-space/crew-logger/blob/main/docs/usage.md#when-is-a-line-written)):
   `await logger.warning(...)` and `logger.warning_sync(...)` have both written the entry to the console and
-  the file, in call order, even inside a running event loop. Network handlers (HTTP, Datadog, LangSmith)
+  the file, in call order, even inside a running event loop. Network handlers (HTTP, Datadog)
   never block the event loop: their entries are queued and sent when `batch_size` wait, on the interval, on
   `flush()`/`close()` and at exit. Call `await logger.close()` before the program exits.
 - The app name is prefixed: `my_app` is recorded as `crew_logger.my_app`.
@@ -95,11 +94,11 @@ Things to know on day one:
 | Keep a plain file | `create_file_config("logs/app.log")`, or both outputs with `create_console_file_config(...)` | [examples/custom_handlers.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/custom_handlers.py) |
 | Open the logs in a spreadsheet | A small custom handler built on `LogHandler` | [examples/csv_handler.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/csv_handler.py) |
 | Send logs to a service over HTTP, such as an activity log | `HttpLogHandler` | [examples/api_handler.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/api_handler.py) |
-| Send logs to Datadog or LangSmith | `create_console_datadog_config(...)`, `create_console_langsmith_config(...)` (extras `datadog`, `langsmith`) | [examples/example_datadog_simple.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/example_datadog_simple.py) |
+| Send logs to Datadog | `create_console_datadog_config(...)` (extra `datadog`) | [examples/example_datadog_simple.py](https://github.com/datacrew-space/crew-logger/blob/main/examples/example_datadog_simple.py) |
 
 AWS CloudWatch, Google Cloud Logging and Azure Log Analytics have config classes but are **not
 implemented**: building a logger for one prints a warning on stderr and that output is skipped. The
-Datadog and LangSmith handlers are not run against the live services by this repository's tests.
+Datadog handler is not run against the live service by this repository's tests.
 
 The print, CSV and HTTP samples are small, run with only crew-logger installed, and each has a test in
 [tests/test_examples.py](https://github.com/datacrew-space/crew-logger/blob/main/tests/test_examples.py). Each one logs a fake `api_key` and shows it written as
@@ -183,6 +182,17 @@ asyncio.run(main())
 - For routes that handle prompts, bodies or signed URLs, pass `config=safe_log_config()` (from `crew_logger`):
   it records only the method, a URL with the query removed, and the status code.
 
+## Migrating from 2.x
+
+3.0.0 removes LangSmith. These names are gone, with no replacement in crew-logger: the `langsmith` extra,
+`LangSmithLogConfig`, `LangSmithHandler`, `create_langsmith_config`, `create_console_langsmith_config` and
+`create_console_file_langsmith_config`. A config whose `cloud_provider` is `"langsmith"` prints an
+"Unknown cloud provider" warning on stderr and that output is skipped.
+
+The handler copied each log line to LangSmith as a separate run, so it never traced an agent. To trace an
+agent, use the LangSmith or Langfuse SDK in your application. If you still need the handler, stay on
+`crew-logger<3`.
+
 ## Migrating from 1.x
 
 crew-logger 2.0.0 renames the package, needs Python 3.13 or newer, and writes console and file lines before
@@ -197,7 +207,6 @@ a log call returns. This table lists what to change; the full list is in the 2.0
 | Default log file | `/logs/cl.log` | `/logs/crew_logger.log` |
 | Buffering | Entries buffered for `batch_size` or `flush_interval` before any handler saw them | Console and file are written by the call itself (`await` uses a writer thread, so the loop is not blocked). `batch_size`, `max_buffer_size` and `flush_interval` now govern only network handlers; `logger.buffer` is empty between calls |
 | stderr prefix of the logger's own warnings | `[cl.logger] ...` | `[crew_logger.logger] ...` (anything that matches on the old text must change) |
-| LangSmith defaults | project `cl`, tag `cl` | project `crew-logger`, tag `crew-logger` |
 | mypy override | `module = "cl.*"` | `module = "crew_logger.*"` |
 | Python | 3.8 or newer | 3.13 or newer |
 | A `*_sync` call with an invalid entry (for example an unknown level) inside a running loop | Printed `sync log write failed` on stderr | Raises, as it already did without a loop |
@@ -273,8 +282,7 @@ console_and_file = create_console_file_config(
 )
 ```
 
-Other helpers: `create_console_config`, `create_file_config`, `create_console_datadog_config`,
-`create_console_langsmith_config`, and `build_config` / `MultiHandlerLogConfig` to combine outputs. Each
+Other helpers: `create_console_config`, `create_file_config`, `create_console_datadog_config`, and `build_config` / `MultiHandlerLogConfig` to combine outputs. Each
 output can have its own level. See [docs/configuration.md](https://github.com/datacrew-space/crew-logger/blob/main/docs/configuration.md) for every option.
 
 Context you can attach to a call: `user=`, `action=`, `duration_ms=`, `status=`,

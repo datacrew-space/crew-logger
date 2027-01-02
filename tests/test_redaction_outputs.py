@@ -6,7 +6,6 @@ appear) and a keep case (ordinary fields, including LLM usage counts, survive).
 
 import asyncio
 import json
-import sys
 import types
 from dataclasses import dataclass
 from typing import Any, Dict, List
@@ -353,31 +352,6 @@ def test_datadog_safe_serialize_hides_object_attributes() -> None:
     out = handler._safe_serialize({"client": Client()})
     assert CANARY not in json.dumps(out)
     assert out["client"]["region"] == "eu"
-
-
-def test_langsmith_payload_is_redacted(monkeypatch) -> None:
-    from crew_logger.configs.cloud import LangSmithLogConfig
-    from crew_logger.handlers.cloud.langsmith import LangSmithHandler
-
-    events: List[Dict[str, Any]] = []
-
-    class DummyClient:
-        def __init__(self, **kwargs: Any) -> None:
-            pass
-
-        def create_run(self, **payload: Any) -> None:
-            events.append(payload)
-
-    monkeypatch.setitem(
-        sys.modules, "langsmith", types.SimpleNamespace(Client=DummyClient)
-    )
-    handler = LangSmithHandler(LangSmithLogConfig(api_key="ls-key"))
-    entry = _http_entry()
-    entry.extra["api_key"] = CANARY
-    entry.metadata["token"] = CANARY
-    asyncio.run(handler.write([entry]))
-    assert CANARY not in json.dumps(events, default=str)
-    assert events[0]["outputs"]["extra"]["api_key"] == R
 
 
 # --- decorator ----------------------------------------------------------------------

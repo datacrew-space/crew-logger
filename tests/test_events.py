@@ -25,7 +25,6 @@ from crew_logger import (
     EventOrigin,
     EventSubject,
     HttpLogConfig,
-    LangSmithLogConfig,
     Log,
     LogLevel,
     MultiHandlerLogConfig,
@@ -45,7 +44,6 @@ from crew_logger.client.models import LogEntry
 from crew_logger.configs.multi_handler import HandlerConfig
 from crew_logger.handlers.base import LogHandler
 from crew_logger.handlers.cloud.datadog import DatadogHandler
-from crew_logger.handlers.cloud.langsmith import LangSmithHandler
 from crew_logger.handlers.http import HttpLogHandler
 from crew_logger.redaction import _default, register_sensitive_names
 
@@ -452,7 +450,6 @@ async def test_a_handler_that_accepts_events_gets_them(tmp_path: Any) -> None:
 def test_accept_events_defaults() -> None:
     assert ConsoleLogConfig().accept_events is True
     assert DatadogLogConfig(api_key="k").accept_events is False
-    assert LangSmithLogConfig(api_key="k").accept_events is False
     assert HttpLogConfig().accept_events is False
 
 
@@ -603,31 +600,6 @@ def test_the_http_payload_carries_the_emitted_id(
 
     (doc,) = sent
     assert doc["id"] == doc["event"]["id"] == emitted.id
-
-
-def test_the_langsmith_payload_carries_the_emitted_id(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sent: List[dict] = []
-
-    class Client:
-        def __init__(self, **_kwargs: Any) -> None:
-            pass
-
-        def create_run(self, **payload: Any) -> None:
-            sent.append(payload)
-
-    monkeypatch.setitem(sys.modules, "langsmith", types.SimpleNamespace(Client=Client))
-    monkeypatch.setenv("LANGCHAIN_PROJECT", "p")
-    logger = CrewLogger(ConsoleLogConfig(), "shop")
-    logger.handlers = [
-        LangSmithHandler(LangSmithLogConfig(api_key="k", accept_events=True))
-    ]
-    emitted = logger.emit_sync(event())
-
-    (payload,) = sent
-    record = payload["metadata"]["log_entry"]
-    assert record["id"] == record["event"]["id"] == emitted.id
 
 
 # --- the way back to the process ----------------------------------------------

@@ -5,7 +5,6 @@ from .azure import AzureLogAnalyticsHandler
 from .base import CloudHandler
 from .datadog import DatadogHandler
 from .gcp import GCPLoggingHandler
-from .langsmith import LangSmithHandler
 
 __all__ = [
     "AWSCloudWatchHandler",
@@ -13,5 +12,4 @@ __all__ = [
     "CloudHandler",
     "DatadogHandler",
     "GCPLoggingHandler",
-    "LangSmithHandler",
 ]

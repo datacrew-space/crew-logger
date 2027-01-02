@@ -1,18 +1,10 @@
 import os
 from abc import abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from ..client.exceptions import LogConfigError
 from .base import LogConfig, OutputMode
-
-
-def _split_env_list(env_var: str, default: Optional[List[str]] = None) -> List[str]:
-    """Split comma-delimited environment variables into a normalized list."""
-    value = os.getenv(env_var)
-    if value is None or value.strip() == "":
-        return default or []
-    return [item.strip() for item in value.split(",") if item.strip()]
 
 
 @dataclass
@@ -154,80 +146,3 @@ class AzureLogAnalyticsConfig(LogConfig):
             max_buffer_size=int(os.getenv("LOG_MAX_BUFFER_SIZE", "1000")),
             pretty_print=os.getenv("LOG_PRETTY_PRINT", "false").lower() == "true",
         )
-
-
-@dataclass
-class LangSmithLogConfig(LogConfig):
-    """Configuration for streaming crew-logger output to LangSmith.
-
-    All parameters accept explicit values or fall back to the standard LangChain /
-    LangSmith environment variables so existing agent deployments can opt-in
-    without additional code changes.
-
-    Attributes:
-        api_key: LangSmith API key (`LANGCHAIN_API_KEY` or `LANGSMITH_API_KEY`).
-        api_url: LangSmith API endpoint (`LANGCHAIN_ENDPOINT` / `LANGSMITH_ENDPOINT`).
-        project_name: Target LangSmith project (`LANGCHAIN_PROJECT`, default
-            `crew_logger`).
-        tenant_id: Optional tenant identifier (`LANGCHAIN_TENANT_ID`).
-        run_type: Logical run type shown in LangSmith UI (`LANGCHAIN_RUN_TYPE`,
-            default `"tool"`).
-        tags: Static tags applied to every run (comma-separated `LANGCHAIN_TAGS`).
-        max_retries: Attempts before surfacing a write failure.
-        retry_backoff_seconds: Base sleep between retries.
-        timeout_seconds: LangSmith request timeout.
-    """
-
-    api_key: Optional[str] = field(
-        default_factory=lambda: (
-            os.getenv("LANGCHAIN_API_KEY") or os.getenv("LANGSMITH_API_KEY")
-        ),
-        repr=False,
-    )
-    api_url: str = field(
-        default_factory=lambda: (
-            os.getenv("LANGCHAIN_ENDPOINT")
-            or os.getenv("LANGSMITH_ENDPOINT")
-            or "https://api.smith.langchain.com"
-        )
-    )
-    project_name: str = field(
-        default_factory=lambda: os.getenv("LANGCHAIN_PROJECT") or "crew-logger"
-    )
-    tenant_id: Optional[str] = field(
-        default_factory=lambda: os.getenv("LANGCHAIN_TENANT_ID")
-    )
-    run_type: str = field(
-        default_factory=lambda: os.getenv("LANGCHAIN_RUN_TYPE") or "tool"
-    )
-    tags: List[str] = field(
-        default_factory=lambda: _split_env_list("LANGCHAIN_TAGS", ["crew-logger"])
-    )
-    max_retries: int = 3
-    retry_backoff_seconds: float = 1.0
-    timeout_seconds: float = 10.0
-    cloud_provider: str = "langsmith"
-    output_mode: OutputMode = "cloud"
-
-    def to_platform_config(self) -> Dict[str, Any]:
-        return {
-            "api_key": self.api_key,
-            "api_url": self.api_url,
-            "project_name": self.project_name,
-            "tenant_id": self.tenant_id,
-            "run_type": self.run_type,
-            "tags": self.tags,
-            "max_retries": self.max_retries,
-            "retry_backoff_seconds": self.retry_backoff_seconds,
-            "timeout_seconds": self.timeout_seconds,
-            "cloud_provider": self.cloud_provider,
-        }
-
-    def validate_config(self) -> bool:
-        if not self.api_key:
-            raise LogConfigError(
-                "LangSmith API key is required. Set LANGCHAIN_API_KEY or pass api_key."
-            )
-        if not self.project_name:
-            raise LogConfigError("LangSmith project_name is required.")
-        return True
